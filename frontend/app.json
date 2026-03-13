@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "School Bus Frontend",
+    "slug": "school-bus-frontend",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "assetBundlePatterns": ["**/*"]
+  }
+}
