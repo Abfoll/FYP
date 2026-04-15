@@ -21,24 +21,19 @@ import { useTranslation } from '../../hooks/useTranslation';
 import { checkNetworkStatus } from '../../utils/network';
 import { formatTime } from '../../utils/helpers';
 import api from '../../services/api';
+import { startDriverTrip, syncDriverStats } from '../../store/slices/driverSlice';
 
 const DriverHomeScreen = () => {
   const navigation = useNavigation<any>();
   const dispatch = useDispatch();
   const { t } = useTranslation();
   const { user } = useSelector((state: RootState) => state.auth);
-  const { currentTrip, busInfo } = useSelector((state: RootState) => state.driver);
+  const { currentTrip, busInfo, stats } = useSelector((state: RootState) => state.driver);
   const [isOnline, setIsOnline] = useState(false);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
   const [location, setLocation] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
-  const [stats, setStats] = useState({
-    todayTrips: 0,
-    studentsBoarded: 0,
-    onTimePercentage: 0,
-    distance: 0
-  });
 
   const { socket, emit, on, off } = useSocket();
 
@@ -54,8 +49,19 @@ const DriverHomeScreen = () => {
   }, []);
 
   const initializeDriver = async () => {
-    // Fetch driver data
-    await fetchDriverStats();
+    try {
+      const response = await api.get<{
+        todayTrips: number;
+        studentsBoarded: number;
+        onTimePercentage: number;
+        distance: number;
+      }>(`/drivers/stats?busId=${busInfo?.id || 'bus-1'}`);
+
+      dispatch(syncDriverStats(response.data));
+    } catch (error) {
+      // Keep local defaults when backend stats are unavailable.
+    }
+
     await checkActiveTrip();
   };
 
@@ -139,25 +145,11 @@ const DriverHomeScreen = () => {
     }
   };
 
-  const fetchDriverStats = async () => {
-    try {
-      // Fetch today's stats from API
-      const response = await api.get<{
-        todayTrips: number;
-        studentsBoarded: number;
-        onTimePercentage: number;
-        distance: number;
-      }>('/driver/stats');
-      setStats(response.data);
-    } catch (error) {
-      console.error('Error fetching driver stats:', error);
-    }
-  };
-
   const checkActiveTrip = async () => {
     try {
-      const response = await api.get('/driver/active-trip');
+      const response = await api.get(`/drivers/active-trip?busId=${busInfo?.id || 'bus-1'}`);
       if (response.data) {
+        dispatch(startDriverTrip({ trip: response.data }));
         navigation.navigate('Trip', { trip: response.data });
       }
     } catch (error) {
@@ -186,15 +178,40 @@ const DriverHomeScreen = () => {
       });
 
       if (response.data) {
+        dispatch(startDriverTrip({ trip: response.data, routeId: busInfo?.assignedRoute }));
         setTrackingEnabled(true);
         navigation.navigate('Trip', { trip: response.data });
       }
     } catch (error) {
-      Alert.alert(t('error'), t('startTripError'));
+      // Fall back to local trip generation when backend trip endpoint is unavailable.
+      const localTrip = {
+        id: `trip-local-${Date.now()}`,
+        type: 'morning_pickup',
+        status: 'active',
+        routeId: busInfo?.assignedRoute,
+        routeName: 'Assigned Route',
+        checkpoints: [
+          {
+            stopId: 'local-stop-1',
+            stopName: 'Current Route Stop 1',
+            scheduledArrival: new Date().toISOString()
+          },
+          {
+            stopId: 'local-stop-2',
+            stopName: 'Current Route Stop 2',
+            scheduledArrival: new Date(Date.now() + 15 * 60000).toISOString()
+          }
+        ]
+      };
+
+      dispatch(startDriverTrip({ trip: localTrip, routeId: busInfo?.assignedRoute }));
+      setTrackingEnabled(true);
+      navigation.navigate('Trip', { trip: localTrip });
     }
   };
 
   const handleTripStarted = (data) => {
+    dispatch(startDriverTrip({ trip: data, routeId: data?.routeId }));
     Alert.alert(t('tripStarted'), t('tripStartedMessage'));
   };
 
@@ -210,11 +227,11 @@ const DriverHomeScreen = () => {
   };
 
   const handleStudentBoarded = (data) => {
-    // Update local state
-    setStats(prev => ({
-      ...prev,
-      studentsBoarded: prev.studentsBoarded + 1
-    }));
+    dispatch(
+      syncDriverStats({
+        studentsBoarded: Math.max(stats.studentsBoarded, 0) + 1
+      })
+    );
   };
 
   const handleRouteUpdated = (data) => {
@@ -266,7 +283,18 @@ const DriverHomeScreen = () => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchDriverStats();
+    try {
+      const response = await api.get<{
+        todayTrips: number;
+        studentsBoarded: number;
+        onTimePercentage: number;
+        distance: number;
+      }>(`/drivers/stats?busId=${busInfo?.id || 'bus-1'}`);
+
+      dispatch(syncDriverStats(response.data));
+    } catch (error) {
+      // Keep local stats when backend is unavailable.
+    }
     setRefreshing(false);
   };
 

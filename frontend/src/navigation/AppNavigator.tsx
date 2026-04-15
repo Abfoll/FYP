@@ -19,6 +19,9 @@ import ParentSettingsDetailScreen from '../screens/parent/ParentSettingsDetailSc
 import DriverHomeScreen from '../screens/driver/DriverHomeScreen';
 import DriverTripScreen from '../screens/driver/DriverTripScreen';
 import DriverEmergencyScreen from '../screens/driver/DriverEmergencyScreen';
+import DriverAttendanceScreen from '../screens/driver/DriverAttendanceScreen';
+import DriverRouteScreen from '../screens/driver/DriverRouteScreen';
+import DriverCommentsScreen from '../screens/driver/DriverCommentsScreen';
 
 const Stack = createStackNavigator();
 
@@ -110,10 +113,7 @@ const OnboardingScreen = () => {
 const LoginScreen = createPlaceholderScreen('Login');
 const RegisterScreen = createPlaceholderScreen('Register');
 const VerifyPhoneScreen = createPlaceholderScreen('Verify Phone');
-const DriverAttendanceScreen = createPlaceholderScreen('Attendance');
 const DriverProfileScreen = createPlaceholderScreen('Driver Profile');
-const DriverRouteScreen = createPlaceholderScreen('Driver Route');
-const DriverCommentsScreen = createPlaceholderScreen('Driver Comments');
 const AdminHomeScreen = createPlaceholderScreen('Admin Dashboard');
 const AdminUsersScreen = createPlaceholderScreen('User Management');
 const AdminBusesScreen = createPlaceholderScreen('Bus Management');

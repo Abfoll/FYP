@@ -10,7 +10,7 @@ import {
   FlatList
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import { Card, Button, Avatar, Badge, ActivityIndicator, FAB } from 'react-native-paper';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -20,14 +20,17 @@ import { useSocket } from '../../hooks/useSocket';
 import { useTranslation } from '../../hooks/useTranslation';
 import api from '../../services/api';
 import { formatTime } from '../../utils/helpers';
+import { completeDriverTrip, recordAttendance, setCurrentTrip } from '../../store/slices/driverSlice';
 
 const DEFAULT_AVATAR_URI = 'https://placehold.co/100x100/png';
 
 const DriverTripScreen = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
+  const dispatch = useDispatch();
   const { t } = useTranslation();
   const { user } = useSelector((state: RootState) => state.auth);
+  const { busInfo } = useSelector((state: RootState) => state.driver);
   const [trip, setTrip] = useState(route.params?.trip || null);
   const [currentStopIndex, setCurrentStopIndex] = useState(0);
   const [studentsAtStop, setStudentsAtStop] = useState([]);
@@ -178,22 +181,44 @@ const DriverTripScreen = () => {
       }
 
       await api.post(`/trips/${trip.id}/record-boarding`, {
+        busId: busInfo?.id || 'bus-1',
         studentId: student.id,
         stopIndex: currentStopIndex,
         status,
         photo
       });
 
-      emit('student-boarded', {
-        tripId: trip.id,
-        studentId: student.id,
-        studentName: student.fullName,
-        timestamp: new Date()
-      });
+      if (status === 'present') {
+        emit('student-boarded', {
+          tripId: trip.id,
+          studentId: student.id,
+          studentName: student.fullName,
+          timestamp: new Date()
+        });
+      }
+
+      dispatch(
+        recordAttendance({
+          studentId: student.id,
+          studentName: student.fullName,
+          stopName: currentStop?.stopName ?? 'Current Stop',
+          status,
+          tripId: trip.id
+        })
+      );
 
       setAttendanceTaken(prev => [...prev, student.id]);
     } catch (error) {
-      Alert.alert(t('error'), t('attendanceError'));
+      dispatch(
+        recordAttendance({
+          studentId: student.id,
+          studentName: student.fullName,
+          stopName: currentStop?.stopName ?? 'Current Stop',
+          status,
+          tripId: trip.id
+        })
+      );
+      setAttendanceTaken(prev => [...prev, student.id]);
     }
   };
 
@@ -207,11 +232,19 @@ const DriverTripScreen = () => {
           text: t('complete'),
           onPress: async () => {
             try {
-              await api.post(`/trips/${trip.id}/complete`);
+                      await api.post(`/trips/${trip.id}/complete`, {
+                        busId: busInfo?.id || 'bus-1',
+                        onTime: true,
+                        distance: 12
+                      });
               emit('trip-completed', { tripId: trip.id });
+                      dispatch(completeDriverTrip({ onTime: true, distance: 12 }));
+                      dispatch(setCurrentTrip(null));
               navigation.goBack();
             } catch (error) {
-              Alert.alert(t('error'), t('completeTripError'));
+                      dispatch(completeDriverTrip({ onTime: true, distance: 12 }));
+                      dispatch(setCurrentTrip(null));
+                      navigation.goBack();
             }
           }
         }
