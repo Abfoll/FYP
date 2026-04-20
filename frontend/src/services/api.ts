@@ -1,9 +1,77 @@
 import { API_CONFIG } from '../config';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { firebaseAuth } from './firebase';
+import { NativeModules } from 'react-native';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface ApiResponse<T> {
   data: T;
+}
+
+const DEFAULT_DEV_BASE_URLS = ['http://10.0.2.2:5000', 'http://localhost:5000'];
+const REQUEST_TIMEOUT_MS = 6000;
+
+function getExpoHostBaseUrl(): string | null {
+  const scriptURL = NativeModules?.SourceCode?.scriptURL;
+  if (!scriptURL || typeof scriptURL !== 'string') {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(scriptURL);
+    if (!parsed.hostname || parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+      return null;
+    }
+
+    return `http://${parsed.hostname}:5000`;
+  } catch (_error) {
+    return null;
+  }
+}
+
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function uniqueBaseUrls(urls: Array<string | undefined | null>): string[] {
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+
+  for (const url of urls) {
+    if (!url) {
+      continue;
+    }
+
+    const cleaned = String(url).trim().replace(/\/$/, '');
+    if (!cleaned || seen.has(cleaned)) {
+      continue;
+    }
+
+    seen.add(cleaned);
+    normalized.push(cleaned);
+  }
+
+  return normalized;
+}
+
+function getCandidateBaseUrls(): string[] {
+  return uniqueBaseUrls([
+    API_CONFIG.BASE_URL,
+    process.env.EXPO_PUBLIC_API_URL,
+    getExpoHostBaseUrl(),
+    ...DEFAULT_DEV_BASE_URLS
+  ]);
 }
 
 function withApiPrefix(path: string): string {
@@ -16,27 +84,62 @@ function withApiPrefix(path: string): string {
 }
 
 async function request<T>(path: string, method: HttpMethod, body?: unknown): Promise<ApiResponse<T>> {
-  const response = await fetch(`${API_CONFIG.BASE_URL}${withApiPrefix(path)}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: body === undefined ? undefined : JSON.stringify(body)
-  });
+  let token = null;
 
-  const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
-
-  if (!response.ok) {
-    throw {
-      response: {
-        data,
-        status: response.status
-      }
-    };
+  if (firebaseAuth.currentUser) {
+    token = await firebaseAuth.currentUser.getIdToken();
+    await AsyncStorage.setItem('token', token);
+  } else {
+    token = await AsyncStorage.getItem('token');
   }
 
-  return { data };
+  const apiPath = withApiPrefix(path);
+  const baseUrls = getCandidateBaseUrls();
+  let lastNetworkError: unknown = null;
+
+  for (const baseUrl of baseUrls) {
+    try {
+      const response = await fetchWithTimeout(`${baseUrl}${apiPath}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      }, REQUEST_TIMEOUT_MS);
+
+      const text = await response.text();
+      const data = text ? JSON.parse(text) : null;
+
+      if (!response.ok) {
+        throw {
+          response: {
+            data,
+            status: response.status
+          }
+        };
+      }
+
+      return { data };
+    } catch (error: any) {
+      if (error?.response) {
+        throw error;
+      }
+
+      lastNetworkError = error;
+    }
+  }
+
+  throw {
+    response: {
+      data: {
+        message:
+          'Unable to reach backend API. Check server status and API URL in frontend/src/config/index.ts.'
+      },
+      status: 0
+    },
+    cause: lastNetworkError
+  };
 }
 
 const api = {

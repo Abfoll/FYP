@@ -1,8 +1,12 @@
 // mobile/src/config/index.ts
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL?.trim() ||
+  'http://localhost:5000';
+
 export const API_CONFIG = {
-  BASE_URL: 'http://192.168.1.100:5000', // Replace with your backend IP
-  SOCKET_URL: 'http://192.168.1.100:5000',
-  GRAPHQL_URL: 'http://192.168.1.100:5000/graphql',
+  BASE_URL: API_BASE_URL,
+  SOCKET_URL: API_BASE_URL,
+  GRAPHQL_URL: `${API_BASE_URL}/graphql`,
   GOOGLE_MAPS_API_KEY: 'YOUR_GOOGLE_MAPS_API_KEY',
   MAP_STYLE: 'https://maps.googleapis.com/maps/api/js?key=YOUR_KEY&libraries=places',
   TIMEOUT: 30000,
