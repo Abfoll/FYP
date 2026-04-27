@@ -1,4 +1,5 @@
 const express = require('express');
+const { protect, authorize } = require('../middleware/auth');
 const {
   startTrip,
   recordAttendance,
@@ -6,6 +7,8 @@ const {
 } = require('../controllers/driver.controller');
 
 const router = express.Router();
+
+router.use(protect, authorize('driver', 'attender', 'admin'));
 
 router.post('/start', startTrip);
 router.post('/:tripId/record-boarding', (req, res, next) => {

@@ -19,6 +19,11 @@ const userSchema = new mongoose.Schema({
     lowercase: true,
     validate: [validator.isEmail, 'Please provide a valid email']
   },
+  firebaseUid: {
+    type: String,
+    unique: true,
+    sparse: true
+  },
   phone: {
     type: String,
     required: [true, 'Please provide phone number'],

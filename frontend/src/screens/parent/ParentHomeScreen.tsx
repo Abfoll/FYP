@@ -107,19 +107,30 @@ const ParentHomeScreen = () => {
   const sectionFadeAnim = React.useRef(new Animated.Value(0)).current;
   const clockRingSpinAnim = React.useRef(new Animated.Value(0)).current;
 
-  const { on, off } = useSocket();
-
-  useEffect(() => {
-    loadChildren();
-    setupSocketListeners();
-    return () => cleanupSocketListeners();
-  }, []);
+  const { emit, on, off } = useSocket();
 
   useEffect(() => {
     if (selectedChild) {
       updateMapRegion();
     }
   }, [selectedChild]);
+
+  useEffect(() => {
+    if (!selectedChild?.busId && !selectedChild?.busNumber) {
+      return;
+    }
+
+    const roomPayload = {
+      busId: selectedChild?.busId,
+      busNumber: selectedChild?.busNumber
+    };
+
+    emit('join-bus-room', roomPayload);
+
+    return () => {
+      emit('leave-bus-room', roomPayload);
+    };
+  }, [selectedChild?.busId, selectedChild?.busNumber]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -194,6 +205,18 @@ const ParentHomeScreen = () => {
     await dispatch(fetchMyChildren());
   };
 
+  useEffect(() => {
+    loadChildren();
+  }, []);
+
+  useEffect(() => {
+    setupSocketListeners();
+
+    return () => {
+      cleanupSocketListeners();
+    };
+  }, [selectedChild?.id, selectedChild?.busId, selectedChild?.busNumber]);
+
   const setupSocketListeners = () => {
     on('bus-location', handleBusLocationUpdate);
     on('student-boarded', handleStudentBoarded);
@@ -208,7 +231,45 @@ const ParentHomeScreen = () => {
     off('emergency-alert');
   };
 
-  const handleBusLocationUpdate = (_data: any) => {};
+  const handleBusLocationUpdate = (data: any) => {
+    const latitude = data?.lat;
+    const longitude = data?.lng ?? data?.lon;
+
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+      return;
+    }
+
+    const matchesSelectedChild =
+      selectedChild &&
+      (data?.busId === selectedChild.busId ||
+        data?.busNumber === selectedChild.busNumber ||
+        data?.busId === selectedChild.busNumber ||
+        data?.busNumber === selectedChild.busId);
+
+    if (!matchesSelectedChild) {
+      return;
+    }
+
+    const nextChild = {
+      ...selectedChild,
+      busId: data?.busId || selectedChild.busId,
+      busNumber: data?.busNumber || selectedChild.busNumber,
+      busLocation: {
+        lat: latitude,
+        lng: longitude,
+        speed: data?.speed ?? selectedChild.busLocation?.speed
+      },
+      eta: data?.eta ?? selectedChild.eta
+    };
+
+    dispatch(selectChild(nextChild));
+    setMapRegion({
+      latitude,
+      longitude,
+      latitudeDelta: 0.01,
+      longitudeDelta: 0.01
+    });
+  };
 
   const handleStudentBoarded = (data: any) => {
     if (data.studentId === selectedChild?.id) {

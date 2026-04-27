@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
+import api from '../../services/api';
 
 export interface ParentChild {
   id: string;
@@ -78,7 +79,12 @@ const initialState: ParentState = {
 };
 
 export const fetchMyChildren = createAsyncThunk('parent/fetchMyChildren', async () => {
-  return demoChildren;
+  try {
+    const response = await api.get<{ success: boolean; children: ParentChild[] }>('/parents/children');
+    return response.data.children || [];
+  } catch (_error) {
+    return demoChildren;
+  }
 });
 
 const parentSlice = createSlice({

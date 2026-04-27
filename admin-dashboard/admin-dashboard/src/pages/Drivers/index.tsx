@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CircularProgress,
   Box,
   Button,
   Card,
@@ -17,10 +18,29 @@ import {
 } from '@mui/material';
 import { NotificationsActive as NotificationsActiveIcon } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSocket } from '../../hooks';
 import { managedDrivers, managedRoutes, managedStudents } from '../../data/operations';
+import { api } from '../../services/api';
+
+interface AdminAccount {
+  _id: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  role: 'admin' | 'driver' | 'parent' | 'attender';
+  isVerified: boolean;
+  isActive: boolean;
+}
+
+interface UsersResponse {
+  success: boolean;
+  count: number;
+  users: AdminAccount[];
+}
 
 export const Drivers: React.FC = () => {
+  const queryClient = useQueryClient();
   const [availability, setAvailability] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
     managedDrivers.forEach((driver) => {
@@ -31,6 +51,32 @@ export const Drivers: React.FC = () => {
 
   const { emit } = useSocket();
   const routeMap = useMemo(() => new Map(managedRoutes.map((route) => [route.id, route.name])), []);
+
+  const { data: driverUsersData, isLoading: driverUsersLoading } = useQuery({
+    queryKey: ['admin-users', 'driver'],
+    queryFn: async () => {
+      const response = await api.get<UsersResponse>('/admin/users', { params: { role: 'driver' } });
+      return response.data.users;
+    }
+  });
+
+  const approveDriverMutation = useMutation({
+    mutationFn: async (userId: string) => {
+      await api.patch(`/admin/users/${userId}/approval`, { isVerified: true, isActive: true });
+    },
+    onSuccess: () => {
+      toast.success('Driver account approved.');
+      queryClient.invalidateQueries({ queryKey: ['admin-users', 'driver'] });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message || 'Unable to approve driver account.');
+    }
+  });
+
+  const pendingDrivers = useMemo(
+    () => (driverUsersData || []).filter((user) => !user.isVerified),
+    [driverUsersData]
+  );
 
   const sendDriverReminder = (driverId: string) => {
     const driver = managedDrivers.find((item) => item.id === driverId);
@@ -63,7 +109,7 @@ export const Drivers: React.FC = () => {
           <Card>
             <CardContent>
               <Typography variant="body2" color="text.secondary">Total drivers</Typography>
-              <Typography variant="h4" fontWeight={700}>{managedDrivers.length}</Typography>
+              <Typography variant="h4" fontWeight={700}>{driverUsersData?.length ?? managedDrivers.length}</Typography>
             </CardContent>
           </Card>
         </Grid>
@@ -84,6 +130,38 @@ export const Drivers: React.FC = () => {
           </Card>
         </Grid>
       </Grid>
+
+      <Card sx={{ mb: 3 }}>
+        <CardContent>
+          <Typography variant="h6" gutterBottom>Driver login approvals</Typography>
+          {driverUsersLoading ? (
+            <CircularProgress size={24} />
+          ) : (
+            <Stack spacing={1.25}>
+              {pendingDrivers.length === 0 && (
+                <Typography variant="body2" color="text.secondary">No pending driver approvals.</Typography>
+              )}
+              {pendingDrivers.map((account) => (
+                <Card key={account._id} variant="outlined">
+                  <CardContent>
+                    <Typography fontWeight={700} variant="body2">{account.fullName}</Typography>
+                    <Typography variant="caption" color="text.secondary">{account.email}</Typography>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      sx={{ mt: 1.5 }}
+                      onClick={() => approveDriverMutation.mutate(account._id)}
+                      disabled={approveDriverMutation.isPending}
+                    >
+                      Approve driver login
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </Stack>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent>

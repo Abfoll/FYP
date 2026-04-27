@@ -7,25 +7,28 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
-  RefreshControl
+  RefreshControl,
+  Platform
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useSelector, useDispatch } from 'react-redux';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import { Card, Button, Avatar, Badge, ActivityIndicator, Switch } from 'react-native-paper';
 import * as Location from 'expo-location';
 import { COLORS } from '../../config';
-import { RootState } from '../../store/store';
+import { AppDispatch, RootState } from '../../store/store';
 import { useSocket } from '../../hooks/useSocket';
 import { useTranslation } from '../../hooks/useTranslation';
 import { checkNetworkStatus } from '../../utils/network';
 import { formatTime } from '../../utils/helpers';
 import api from '../../services/api';
 import { startDriverTrip, syncDriverStats } from '../../store/slices/driverSlice';
+import { logout } from '../../store/slices/authSlice';
 
 const DriverHomeScreen = () => {
   const navigation = useNavigation<any>();
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<AppDispatch>();
   const { t } = useTranslation();
   const { user } = useSelector((state: RootState) => state.auth);
   const { currentTrip, busInfo, stats } = useSelector((state: RootState) => state.driver);
@@ -47,6 +50,23 @@ const DriverHomeScreen = () => {
       cleanupSocketListeners();
     };
   }, []);
+
+  useEffect(() => {
+    if (!busInfo?.id && !busInfo?.busNumber) {
+      return;
+    }
+
+    const roomPayload = {
+      busId: busInfo?.id,
+      busNumber: busInfo?.busNumber
+    };
+
+    emit('join-bus-room', roomPayload);
+
+    return () => {
+      emit('leave-bus-room', roomPayload);
+    };
+  }, [busInfo?.id, busInfo?.busNumber]);
 
   const initializeDriver = async () => {
     try {
@@ -104,6 +124,7 @@ const DriverHomeScreen = () => {
   };
 
   const setupSocketListeners = () => {
+    on('bus-location', handleBusLocationUpdate);
     on('trip-started', handleTripStarted);
     on('emergency-alert', handleEmergencyAlert);
     on('student-boarded', handleStudentBoarded);
@@ -111,10 +132,29 @@ const DriverHomeScreen = () => {
   };
 
   const cleanupSocketListeners = () => {
+    off('bus-location');
     off('trip-started');
     off('emergency-alert');
     off('student-boarded');
     off('route-updated');
+  };
+
+  const handleBusLocationUpdate = (data) => {
+    const latitude = data?.lat;
+    const longitude = data?.lng ?? data?.lon;
+
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+      return;
+    }
+
+    setLocation({
+      lat: latitude,
+      lng: longitude,
+      speed: data?.speed ?? 0,
+      heading: data?.heading ?? null,
+      accuracy: data?.accuracy ?? null,
+      timestamp: data?.timestamp ? new Date(data.timestamp) : new Date()
+    });
   };
 
   const handleLocationUpdate = (locationData: Location.LocationObject) => {
@@ -133,6 +173,7 @@ const DriverHomeScreen = () => {
     if (trackingEnabled && isOnline) {
       emit('driver-location-update', {
         busId: busInfo?.id,
+        busNumber: busInfo?.busNumber,
         driverId: user?.id,
         location: {
           lat: latitude,
@@ -281,6 +322,29 @@ const DriverHomeScreen = () => {
     navigation.navigate('Route');
   };
 
+  const handleLogout = () => {
+    Alert.alert('Logout', 'Are you sure you want to logout?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Logout',
+        style: 'destructive',
+        onPress: async () => {
+          await stopLocationTracking();
+          setTrackingEnabled(false);
+          setIsOnline(false);
+
+          emit('driver-status', {
+            driverId: user?.id,
+            status: 'offline',
+            busId: busInfo?.id
+          });
+
+          await dispatch(logout());
+        }
+      }
+    ]);
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
     try {
@@ -299,7 +363,7 @@ const DriverHomeScreen = () => {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <View>
@@ -311,6 +375,9 @@ const DriverHomeScreen = () => {
           </Text>
         </View>
         <View style={styles.headerIcons}>
+          <TouchableOpacity onPress={handleLogout} style={styles.iconButton}>
+            <Icon name="logout" size={24} color={COLORS.error} />
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate('DriverProfile')}
             style={styles.iconButton}
@@ -498,7 +565,7 @@ const DriverHomeScreen = () => {
           </Card>
         )}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 };
 
@@ -512,7 +579,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: 20,
-    paddingTop: 10,
+    paddingTop: Platform.OS === 'android' ? 26 : 18,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border

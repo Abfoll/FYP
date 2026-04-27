@@ -1,5 +1,5 @@
 // admin-dashboard/src/pages/Buses/index.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Box,
   Button,
@@ -33,6 +33,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, Controller } from 'react-hook-form';
 import { api } from '../../services';
 import { MapContainer } from '../../components/Map';
+import { useSocket } from '../../hooks';
 import { toast } from 'react-toastify';
 
 interface BusFormData {
@@ -56,6 +57,7 @@ export const Buses: React.FC = () => {
   const [showMap, setShowMap] = useState(false);
   const [selectedBusLocation, setSelectedBusLocation] = useState<any>(null);
   const queryClient = useQueryClient();
+  const { on, off } = useSocket();
 
   const { control, handleSubmit, reset, formState: { errors } } = useForm<BusFormData>({
     defaultValues: {
@@ -76,6 +78,117 @@ export const Buses: React.FC = () => {
       return response.data;
     }
   });
+
+  useEffect(() => {
+    const handleBusLocationUpdate = (data: any) => {
+      const latitude = data?.lat;
+      const longitude = data?.lng ?? data?.lon;
+
+      if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+        return;
+      }
+
+      const isSelectedBus =
+        selectedBusLocation &&
+        (data?.busId === selectedBusLocation.busNumber ||
+          data?.busNumber === selectedBusLocation.busNumber ||
+          data?.busId === selectedBusLocation.externalBusId ||
+          data?.busNumber === selectedBusLocation.externalBusId);
+
+      if (!isSelectedBus) {
+        queryClient.setQueryData(['buses'], (current: any[] | undefined) => {
+          if (!current) {
+            return current;
+          }
+
+          return current.map((bus) => {
+            const matchesBus =
+              bus?.busNumber === data?.busId ||
+              bus?.busNumber === data?.busNumber ||
+              bus?.externalBusId === data?.busId ||
+              bus?.externalBusId === data?.busNumber;
+
+            if (!matchesBus) {
+              return bus;
+            }
+
+            return {
+              ...bus,
+              driverName: data?.driver || bus.driverName,
+              externalBusId: data?.busId || bus.externalBusId,
+              currentLocation: {
+                ...(bus.currentLocation || {}),
+                coordinates: [longitude, latitude],
+                updatedAt: data?.timestamp || new Date().toISOString(),
+                speed: data?.speed ?? bus.currentLocation?.speed,
+                heading: data?.heading ?? bus.currentLocation?.heading,
+                accuracy: data?.accuracy ?? bus.currentLocation?.accuracy
+              }
+            };
+          });
+        });
+        return;
+      }
+
+      setSelectedBusLocation((current: any) => {
+        if (!current) {
+          return current;
+        }
+
+        return {
+          ...current,
+          driverName: data?.driver || current.driverName,
+          externalBusId: data?.busId || current.externalBusId,
+          currentLocation: {
+            ...(current.currentLocation || {}),
+            coordinates: [longitude, latitude],
+            updatedAt: data?.timestamp || new Date().toISOString(),
+            speed: data?.speed ?? current.currentLocation?.speed,
+            heading: data?.heading ?? current.currentLocation?.heading,
+            accuracy: data?.accuracy ?? current.currentLocation?.accuracy
+          }
+        };
+      });
+
+      queryClient.setQueryData(['buses'], (current: any[] | undefined) => {
+        if (!current) {
+          return current;
+        }
+
+        return current.map((bus) => {
+          const matchesBus =
+            bus?.busNumber === data?.busId ||
+            bus?.busNumber === data?.busNumber ||
+            bus?.externalBusId === data?.busId ||
+            bus?.externalBusId === data?.busNumber;
+
+          if (!matchesBus) {
+            return bus;
+          }
+
+          return {
+            ...bus,
+            driverName: data?.driver || bus.driverName,
+            externalBusId: data?.busId || bus.externalBusId,
+            currentLocation: {
+              ...(bus.currentLocation || {}),
+              coordinates: [longitude, latitude],
+              updatedAt: data?.timestamp || new Date().toISOString(),
+              speed: data?.speed ?? bus.currentLocation?.speed,
+              heading: data?.heading ?? bus.currentLocation?.heading,
+              accuracy: data?.accuracy ?? bus.currentLocation?.accuracy
+            }
+          };
+        });
+      });
+    };
+
+    on('bus-location', handleBusLocationUpdate);
+
+    return () => {
+      off('bus-location');
+    };
+  }, [off, on, queryClient, selectedBusLocation]);
 
   const createBus = useMutation({
     mutationFn: (data: BusFormData) => api.post('/buses', data),
@@ -170,7 +283,7 @@ export const Buses: React.FC = () => {
       field: 'driver',
       headerName: 'Driver',
       width: 150,
-      valueGetter: (_value, row: any) => row?.driverId?.fullName || 'Not Assigned'
+      valueGetter: (_value, row: any) => row?.driverName || row?.driverId?.fullName || row?.driver || 'Not Assigned'
     },
     {
       field: 'location',

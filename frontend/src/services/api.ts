@@ -2,6 +2,7 @@ import { API_CONFIG } from '../config';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { firebaseAuth } from './firebase';
 import { NativeModules } from 'react-native';
+import Constants from 'expo-constants';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -9,8 +10,62 @@ export interface ApiResponse<T> {
   data: T;
 }
 
-const DEFAULT_DEV_BASE_URLS = ['http://10.0.2.2:5000', 'http://localhost:5000'];
+const DEFAULT_DEV_BASE_URLS = ['http://10.0.2.2:5000', 'http://localhost:5000', 'http://127.0.0.1:5000'];
 const REQUEST_TIMEOUT_MS = 6000;
+
+function normalizeHost(hostLike: string | null | undefined): string | null {
+  if (!hostLike || typeof hostLike !== 'string') {
+    return null;
+  }
+
+  const host = hostLike.split(':')[0]?.trim();
+  if (!host || host === 'localhost' || host === '127.0.0.1') {
+    return null;
+  }
+
+  return host;
+}
+
+function getExpoConstantsHostBaseUrl(): string | null {
+  const expoHostUri = (Constants.expoConfig as any)?.hostUri as string | undefined;
+  const expoGoDebuggerHost = (Constants.expoGoConfig as any)?.debuggerHost as string | undefined;
+  const manifestDebuggerHost = (Constants.manifest as any)?.debuggerHost as string | undefined;
+  const manifest2Host =
+    (Constants.manifest2 as any)?.extra?.expoClient?.hostUri as string | undefined;
+
+  const host =
+    normalizeHost(expoHostUri) ||
+    normalizeHost(expoGoDebuggerHost) ||
+    normalizeHost(manifestDebuggerHost) ||
+    normalizeHost(manifest2Host);
+  if (!host) {
+    return null;
+  }
+
+  return `http://${host}:5000`;
+}
+
+function getHostFromRuntimeUrl(runtimeUrl: string): string | null {
+  if (!runtimeUrl || typeof runtimeUrl !== 'string') {
+    return null;
+  }
+
+  try {
+    const normalized = runtimeUrl.startsWith('exp://')
+      ? runtimeUrl.replace(/^exp:\/\//, 'http://')
+      : runtimeUrl;
+    const parsed = new URL(normalized);
+    return normalizeHost(parsed.host);
+  } catch (_error) {
+    return null;
+  }
+}
+
+function getExpoLinkingBaseUrl(): string | null {
+  const runtimeUrl = (Constants as any)?.linkingUri as string | undefined;
+  const host = getHostFromRuntimeUrl(runtimeUrl || '');
+  return host ? `http://${host}:5000` : null;
+}
 
 function getExpoHostBaseUrl(): string | null {
   const scriptURL = NativeModules?.SourceCode?.scriptURL;
@@ -67,9 +122,11 @@ function uniqueBaseUrls(urls: Array<string | undefined | null>): string[] {
 
 function getCandidateBaseUrls(): string[] {
   return uniqueBaseUrls([
+    getExpoConstantsHostBaseUrl(),
+    getExpoLinkingBaseUrl(),
+    getExpoHostBaseUrl(),
     API_CONFIG.BASE_URL,
     process.env.EXPO_PUBLIC_API_URL,
-    getExpoHostBaseUrl(),
     ...DEFAULT_DEV_BASE_URLS
   ]);
 }

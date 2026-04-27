@@ -34,6 +34,7 @@ import {
   Logout
 } from '@mui/icons-material';
 import { useLocation, useNavigate, Outlet } from 'react-router-dom';
+import { getAdminUser, logoutAdmin } from '../../services/auth';
 
 const drawerWidth = 280;
 
@@ -75,6 +76,7 @@ export const DashboardLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const unreadCount = 0;
+  const adminUser = getAdminUser();
 
   const handleDrawerToggle = () => {
     setOpen(!open);
@@ -88,7 +90,8 @@ export const DashboardLayout: React.FC = () => {
     setAnchorEl(null);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logoutAdmin();
     navigate('/login');
   };
 
@@ -108,6 +111,12 @@ export const DashboardLayout: React.FC = () => {
           <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1 }}>
             School Bus Tracker - Admin Dashboard
           </Typography>
+
+          {adminUser?.email && (
+            <Typography variant="body2" sx={{ mr: 2, display: { xs: 'none', md: 'block' } }}>
+              {adminUser.email}
+            </Typography>
+          )}
 
           <IconButton color="inherit">
             <Badge badgeContent={unreadCount} color="error">

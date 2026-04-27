@@ -118,6 +118,8 @@ const DriverTripScreen = () => {
       });
 
       emit('stop-arrival', {
+        busId: busInfo?.id,
+        busNumber: busInfo?.busNumber,
         tripId: trip.id,
         stop: trip.checkpoints[currentStopIndex],
         nextStop: trip.checkpoints[currentStopIndex + 1]
@@ -190,6 +192,8 @@ const DriverTripScreen = () => {
 
       if (status === 'present') {
         emit('student-boarded', {
+          busId: busInfo?.id,
+          busNumber: busInfo?.busNumber,
           tripId: trip.id,
           studentId: student.id,
           studentName: student.fullName,

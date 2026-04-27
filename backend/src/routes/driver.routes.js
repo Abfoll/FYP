@@ -1,4 +1,5 @@
 const express = require('express');
+const { protect, authorize } = require('../middleware/auth');
 const {
   getStats,
   getActiveTrip,
@@ -11,6 +12,8 @@ const {
 } = require('../controllers/driver.controller');
 
 const router = express.Router();
+
+router.use(protect, authorize('driver', 'attender', 'admin'));
 
 router.get('/stats', getStats);
 router.get('/active-trip', getActiveTrip);

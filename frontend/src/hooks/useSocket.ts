@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { API_CONFIG } from '../config';
 
@@ -17,12 +17,6 @@ function getSocket(): Socket {
 
 export function useSocket() {
   const socket = useMemo(() => getSocket(), []);
-
-  useEffect(() => {
-    return () => {
-      socket.removeAllListeners();
-    };
-  }, [socket]);
 
   return {
     socket,

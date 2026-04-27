@@ -3,13 +3,13 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import type { AppDispatch, RootState } from '../../store/store';
 import { clearError, login } from '../../store/slices/authSlice';
@@ -44,9 +44,6 @@ const CommonLoginScreen = () => {
         <View style={styles.headerBlock}>
           <Text style={styles.eyebrow}>School Bus System</Text>
           <Text style={styles.title}>Unified Login</Text>
-          <Text style={styles.subtitle}>
-            Admin, parent, and driver accounts all sign in with email.
-          </Text>
         </View>
 
         <View style={styles.card}>
@@ -57,7 +54,7 @@ const CommonLoginScreen = () => {
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"
-            placeholder="admin@gmail.com, parent@gmail.com, driver@gmail.com"
+            placeholder="Enter Your Email"
             placeholderTextColor="#94A3B8"
             style={styles.input}
           />
@@ -86,10 +83,6 @@ const CommonLoginScreen = () => {
             )}
           </TouchableOpacity>
 
-          <Text style={styles.note}>
-            Demo login: admin@gmail.com/admin1234, parent@gmail.com/parent1234,
-            driver@gmail.com/driver1234.
-          </Text>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -122,12 +115,6 @@ const styles = StyleSheet.create({
     fontSize: 34,
     fontWeight: '800',
     color: '#0F172A'
-  },
-  subtitle: {
-    marginTop: 8,
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#334155'
   },
   card: {
     backgroundColor: '#FFFFFF',
@@ -173,12 +160,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700'
-  },
-  note: {
-    marginTop: 14,
-    color: '#475569',
-    lineHeight: 20,
-    fontSize: 13
   }
 });
 

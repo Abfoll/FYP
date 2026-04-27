@@ -1,48 +1,82 @@
 // backend/src/middleware/auth.js
-const jwt = require('jsonwebtoken');
-const User = require('../models/User');
+const admin = require('../services/firebaseAdmin');
+const { collections, serializeDoc, normalizeValue } = require('../services/firestore');
 const { ErrorResponse } = require('../utils/errorResponse');
 const logger = require('../utils/logger');
+const {
+  demoLoginEnabled,
+  findDemoUserByEmail,
+  sanitizeDemoUser,
+  parseDemoToken
+} = require('../config/demoUsers');
 
-// Protect routes - verify JWT
+const getBearerToken = (req) => {
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    return req.headers.authorization.split(' ')[1];
+  }
+
+  return req.cookies?.token || null;
+};
+
+const loadCurrentUser = async (decoded) => {
+  const firebaseUid = decoded.uid;
+  const snapshot = await collections.users.where('firebaseUid', '==', firebaseUid).limit(1).get();
+
+  if (snapshot.empty) {
+    return null;
+  }
+
+  return serializeDoc(snapshot.docs[0]);
+};
+
+// Protect routes - verify Firebase ID token
 exports.protect = async (req, res, next) => {
   try {
-    let token;
-
-    // Check for token in headers
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      token = req.headers.authorization.split(' ')[1];
-    } else if (req.cookies?.token) {
-      token = req.cookies.token;
-    }
+    const token = getBearerToken(req);
 
     if (!token) {
       return next(new ErrorResponse('Not authorized to access this route', 401));
     }
 
-    try {
-      // Verify token
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Support local demo credentials in non-production environments.
+    if (demoLoginEnabled()) {
+      const demoEmail = parseDemoToken(token);
+      if (demoEmail) {
+        const demoUser = findDemoUserByEmail(demoEmail);
+        if (!demoUser) {
+          return next(new ErrorResponse('Invalid demo token', 401));
+        }
 
-      // Get user from token
-      const user = await User.findById(decoded.id).select('-password -twoFactorSecret -verificationToken -passwordResetToken');
+        req.user = normalizeValue(sanitizeDemoUser(demoUser));
+        req.firebaseUser = null;
+        return next();
+      }
+    }
+
+    try {
+      const decoded = await admin.auth().verifyIdToken(token);
+      const user = await loadCurrentUser(decoded);
 
       if (!user) {
-        return next(new ErrorResponse('User not found', 401));
+        return next(new ErrorResponse('Account not found. Please ask admin to register your account first.', 403));
       }
 
       if (!user.isActive) {
         return next(new ErrorResponse('Account deactivated', 401));
       }
 
-      // Add user to request
-      req.user = user;
+      if (user.role !== 'admin' && !user.isVerified) {
+        return next(new ErrorResponse('Your account is pending admin approval.', 403));
+      }
+
+      req.user = normalizeValue(user);
+      req.firebaseUser = decoded;
       next();
     } catch (err) {
-      if (err.name === 'TokenExpiredError') {
+      if (err.code === 'auth/id-token-expired') {
         return next(new ErrorResponse('Token expired', 401));
       }
-      if (err.name === 'JsonWebTokenError') {
+      if (err.code === 'auth/argument-error' || err.code === 'auth/invalid-id-token') {
         return next(new ErrorResponse('Invalid token', 401));
       }
       throw err;
@@ -71,17 +105,29 @@ exports.authorize = (...roles) => {
 // Optional authentication (doesn't require token)
 exports.optionalAuth = async (req, res, next) => {
   try {
-    let token;
-
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      token = req.headers.authorization.split(' ')[1];
-    }
+    const token = getBearerToken(req);
 
     if (token) {
+      if (demoLoginEnabled()) {
+        const demoEmail = parseDemoToken(token);
+        if (demoEmail) {
+          const demoUser = findDemoUserByEmail(demoEmail);
+          if (demoUser) {
+            req.user = normalizeValue(sanitizeDemoUser(demoUser));
+            req.firebaseUser = null;
+            return next();
+          }
+        }
+      }
+
       try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const user = await User.findById(decoded.id).select('-password');
-        req.user = user;
+        const decoded = await admin.auth().verifyIdToken(token);
+        const user = await loadCurrentUser(decoded);
+
+        if (user) {
+          req.user = normalizeValue(user);
+          req.firebaseUser = decoded;
+        }
       } catch (err) {
         // Token invalid, but that's ok for optional auth
       }
@@ -94,26 +140,15 @@ exports.optionalAuth = async (req, res, next) => {
 };
 
 // Check if user is owner of resource
-exports.isOwner = (model) => async (req, res, next) => {
+exports.isOwner = () => async (req, res, next) => {
   try {
-    const resource = await model.findById(req.params.id);
-    
-    if (!resource) {
-      return next(new ErrorResponse('Resource not found', 404));
+    if (!req.user) {
+      return next(new ErrorResponse('Not authorized to access this resource', 401));
     }
 
-    // Check ownership based on model type
-    let isOwner = false;
+    const resourceOwnerId = req.resourceOwnerId || req.params.ownerId || req.body.ownerId;
+    let isOwner = Boolean(resourceOwnerId && String(resourceOwnerId) === String(req.user.id));
 
-    if (model.modelName === 'User') {
-      isOwner = resource._id.toString() === req.user._id.toString();
-    } else if (model.modelName === 'Student') {
-      isOwner = resource.parentId?.toString() === req.user._id.toString();
-    } else if (model.modelName === 'Bus') {
-      isOwner = resource.driverId?.toString() === req.user._id.toString();
-    }
-
-    // Admin can access any resource
     if (req.user.role === 'admin') {
       isOwner = true;
     }

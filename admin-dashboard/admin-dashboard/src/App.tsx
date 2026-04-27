@@ -14,6 +14,8 @@ import { Trips } from './pages/Trips';
 import { Payments } from './pages/Payments';
 import { Analytics } from './pages/Analytics';
 import { Settings } from './pages/Settings';
+import { Login } from './pages/Login';
+import { isAdminAuthenticated } from './services/auth';
 import 'react-toastify/dist/ReactToastify.css';
 import './App.css';
 
@@ -23,13 +25,21 @@ const PlaceholderPage: React.FC<{ title: string }> = ({ title }) => (
   <Typography variant="h5">{title} page is coming soon.</Typography>
 );
 
+const ProtectedLayout: React.FC = () => {
+  if (!isAdminAuthenticated()) {
+    return <Navigate to="/login" />;
+  }
+
+  return <DashboardLayout />;
+};
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <CssBaseline />
         <Routes>
-          <Route path="/" element={<DashboardLayout />}>
+          <Route path="/" element={<ProtectedLayout />}>
             <Route index element={<Dashboard />} />
             <Route path="buses" element={<Buses />} />
             <Route path="routes" element={<RoutesPage />} />
@@ -41,9 +51,12 @@ function App() {
             <Route path="analytics" element={<Analytics />} />
             <Route path="settings" element={<Settings />} />
             <Route path="profile" element={<PlaceholderPage title="Profile" />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to="/" />} />
           </Route>
-          <Route path="/login" element={<PlaceholderPage title="Login" />} />
+          <Route
+            path="/login"
+            element={isAdminAuthenticated() ? <Navigate to="/" /> : <Login />}
+          />
         </Routes>
         <ToastContainer position="top-right" autoClose={3000} />
       </BrowserRouter>

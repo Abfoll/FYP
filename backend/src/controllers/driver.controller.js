@@ -1,4 +1,4 @@
-const DriverState = require('../models/DriverState');
+const { collections, serializeDoc } = require('../services/firestore');
 
 const DEFAULT_ROUTES = [
   {
@@ -41,12 +41,38 @@ const DEFAULT_ROUTES = [
 
 const normalizeBusId = (req) => req.query.busId || req.body.busId || 'bus-1';
 
+const defaultStats = () => ({
+  totalCompletedTrips: 0,
+  onTimeTrips: 0,
+  onTimePercentage: 100,
+  totalTrips: 0,
+  todayTrips: 0,
+  studentsBoarded: 0,
+  distance: 0
+});
+
+const defaultState = (busId) => ({
+  busId,
+  assignedRoute: 'route-1',
+  currentTrip: null,
+  stats: defaultStats(),
+  attendanceRecords: [],
+  comments: [],
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString()
+});
+
 const ensureState = async (busId) => {
-  let state = await DriverState.findOne({ busId });
-  if (!state) {
-    state = await DriverState.create({ busId, assignedRoute: 'route-1' });
+  const stateRef = collections.driverStates.doc(busId);
+  const snapshot = await stateRef.get();
+
+  if (!snapshot.exists) {
+    const initialState = defaultState(busId);
+    await stateRef.set(initialState);
+    return { id: stateRef.id, ...initialState };
   }
-  return state;
+
+  return serializeDoc(snapshot);
 };
 
 const getStats = async (req, res) => {
@@ -75,7 +101,8 @@ const updateRoute = async (req, res) => {
   const { routeId } = req.body;
   const state = await ensureState(busId);
   state.assignedRoute = routeId || state.assignedRoute;
-  await state.save();
+  state.updatedAt = new Date().toISOString();
+  await collections.driverStates.doc(busId).set(state, { merge: true });
   res.json({ success: true, assignedRoute: state.assignedRoute });
 };
 
@@ -91,8 +118,10 @@ const startTrip = async (req, res) => {
     id: `trip-${Date.now()}`,
     type: 'morning_pickup',
     status: 'active',
+    busId,
     routeId: selectedRouteId,
     routeName: route.name,
+    startedAt: new Date().toISOString(),
     checkpoints: route.stops.map((stop, index) => ({
       stopId: `${selectedRouteId}-stop-${index + 1}`,
       stopName: stop,
@@ -102,7 +131,17 @@ const startTrip = async (req, res) => {
 
   state.currentTrip = trip;
   state.stats.todayTrips += 1;
-  await state.save();
+  state.updatedAt = new Date().toISOString();
+  await Promise.all([
+    collections.driverStates.doc(busId).set(state, { merge: true }),
+    collections.trips.doc(trip.id).set({
+      ...trip,
+      createdAt: new Date().toISOString(),
+      attendanceCount: 0,
+      presentCount: 0,
+      delayMinutes: 0
+    })
+  ]);
 
   res.status(201).json(trip);
 };
@@ -126,7 +165,20 @@ const recordAttendance = async (req, res) => {
     state.stats.studentsBoarded += 1;
   }
 
-  await state.save();
+  state.updatedAt = new Date().toISOString();
+  await collections.driverStates.doc(busId).set(state, { merge: true });
+
+  if (tripId) {
+    const tripRef = collections.trips.doc(tripId);
+    const tripDoc = await tripRef.get();
+    if (tripDoc.exists) {
+      const trip = tripDoc.data() || {};
+      const attendanceCount = Number(trip.attendanceCount || 0) + 1;
+      const presentCount = Number(trip.presentCount || 0) + (status === 'present' ? 1 : 0);
+      await tripRef.set({ attendanceCount, presentCount, updatedAt: new Date().toISOString() }, { merge: true });
+    }
+  }
+
   res.status(201).json({ success: true, record });
 };
 
@@ -143,14 +195,16 @@ const addComment = async (req, res) => {
   };
 
   state.comments.unshift(comment);
-  await state.save();
+  state.updatedAt = new Date().toISOString();
+  await collections.driverStates.doc(busId).set(state, { merge: true });
   res.status(201).json({ success: true, comment });
 };
 
 const completeTrip = async (req, res) => {
   const busId = normalizeBusId(req);
-  const { onTime = true, distance = 0 } = req.body;
+  const { onTime = true, distance = 0, tripId } = req.body;
   const state = await ensureState(busId);
+  const currentTripId = tripId || state.currentTrip?.id;
 
   state.currentTrip = null;
   state.stats.totalCompletedTrips += 1;
@@ -162,7 +216,19 @@ const completeTrip = async (req, res) => {
     ? Math.round((state.stats.onTimeTrips / state.stats.totalCompletedTrips) * 100)
     : 100;
 
-  await state.save();
+  state.updatedAt = new Date().toISOString();
+  await collections.driverStates.doc(busId).set(state, { merge: true });
+
+  if (currentTripId) {
+    await collections.trips.doc(currentTripId).set({
+      status: 'completed',
+      completedAt: new Date().toISOString(),
+      delayMinutes: onTime ? 0 : 8,
+      distance: Number(distance) || 0,
+      onTime: Boolean(onTime)
+    }, { merge: true });
+  }
+
   res.json({ success: true, stats: state.stats });
 };
 

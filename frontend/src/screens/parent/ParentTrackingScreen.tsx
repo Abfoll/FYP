@@ -33,7 +33,7 @@ const ParentTrackingScreen = ({ navigation, route }) => {
   const [currentStop, setCurrentStop] = useState(null);
   const [nextStop, setNextStop] = useState(null);
   const mapRef = useRef(null);
-  const { socket, on, off } = useSocket();
+  const { socket, emit, on, off } = useSocket();
 
   useEffect(() => {
     if (!selectedChild && children.length > 0) {
@@ -53,6 +53,23 @@ const ParentTrackingScreen = ({ navigation, route }) => {
       cleanupSocketListeners();
     };
   }, [selectedChild, children.length]);
+
+  useEffect(() => {
+    if (!selectedChild?.busId && !selectedChild?.busNumber) {
+      return;
+    }
+
+    const roomPayload = {
+      busId: selectedChild?.busId,
+      busNumber: selectedChild?.busNumber
+    };
+
+    emit('join-bus-room', roomPayload);
+
+    return () => {
+      emit('leave-bus-room', roomPayload);
+    };
+  }, [selectedChild?.busId, selectedChild?.busNumber]);
 
   const fetchTrackingData = async () => {
     try {
@@ -78,22 +95,57 @@ const ParentTrackingScreen = ({ navigation, route }) => {
   };
 
   const handleBusLocationUpdate = (data) => {
+    const latitude = data?.lat;
+    const longitude = data?.lng ?? data?.lon;
+
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+      return;
+    }
+
     setTrackingData(prev => ({
       ...prev,
-      busLocation: data
+      busNumber: data?.busNumber || prev?.busNumber,
+      busId: data?.busId || prev?.busId,
+      busLocation: {
+        lat: latitude,
+        lng: longitude,
+        speed: data?.speed ?? prev?.busLocation?.speed
+      }
     }));
+
+    if (
+      selectedChild &&
+      (data?.busId === selectedChild.busId ||
+        data?.busNumber === selectedChild.busNumber ||
+        data?.busId === selectedChild.busNumber ||
+        data?.busNumber === selectedChild.busId)
+    ) {
+      dispatch(
+        selectChild({
+          ...selectedChild,
+          busId: data?.busId || selectedChild.busId,
+          busNumber: data?.busNumber || selectedChild.busNumber,
+          busLocation: {
+            lat: latitude,
+            lng: longitude,
+            speed: data?.speed ?? selectedChild.busLocation?.speed
+          },
+          eta: data?.eta ?? selectedChild.eta
+        })
+      );
+    }
 
     // Update route polyline
     setRouteCoordinates(prev => [...prev, {
-      latitude: data.lat,
-      longitude: data.lng
+      latitude,
+      longitude
     }]);
 
     // Center map on bus
     if (mapRef.current) {
       mapRef.current.animateToRegion({
-        latitude: data.lat,
-        longitude: data.lng,
+        latitude,
+        longitude,
         latitudeDelta: 0.01,
         longitudeDelta: 0.01
       }, 1000);
@@ -120,7 +172,7 @@ const ParentTrackingScreen = ({ navigation, route }) => {
   };
 
   const handleStudentBoarded = (data) => {
-    if (data.studentId === selectedChild.id) {
+    if (data.studentId === selectedChild?.id) {
       Alert.alert(
         t('childBoarded'),
         t('childBoardedMessage', { name: selectedChild.fullName }),

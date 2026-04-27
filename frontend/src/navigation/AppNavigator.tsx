@@ -7,7 +7,8 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import { RootState } from '../store/store';
-import { setUser } from '../store/slices/authSlice';
+import { hydrateAuth } from '../store/slices/authSlice';
+import CommonLoginScreen from '../screens/auth/CommonLoginScreen';
 
 import ParentHomeScreen from '../screens/parent/ParentHomeScreen';
 import ParentTrackingScreen from '../screens/parent/ParentTrackingScreen';
@@ -22,38 +23,9 @@ import DriverEmergencyScreen from '../screens/driver/DriverEmergencyScreen';
 import DriverAttendanceScreen from '../screens/driver/DriverAttendanceScreen';
 import DriverRouteScreen from '../screens/driver/DriverRouteScreen';
 import DriverCommentsScreen from '../screens/driver/DriverCommentsScreen';
+import DriverProfileScreen from '../screens/driver/DriverProfileScreen';
 
 const Stack = createStackNavigator();
-
-const DEMO_USERS = {
-  parent: {
-    id: 'demo-parent',
-    fullName: 'Hana Tesfaye',
-    email: 'parent@example.com',
-    phone: '+251900000001',
-    role: 'parent' as const,
-    language: 'en' as const,
-    isVerified: true
-  },
-  driver: {
-    id: 'demo-driver',
-    fullName: 'Dawit Alemu',
-    email: 'driver@example.com',
-    phone: '+251900000002',
-    role: 'driver' as const,
-    language: 'en' as const,
-    isVerified: true
-  },
-  admin: {
-    id: 'demo-admin',
-    fullName: 'Admin User',
-    email: 'admin@example.com',
-    phone: '+251900000003',
-    role: 'admin' as const,
-    language: 'en' as const,
-    isVerified: true
-  }
-};
 
 const createPlaceholderScreen = (title: string, message?: string) => {
   const PlaceholderScreen = () => (
@@ -69,51 +41,9 @@ const createPlaceholderScreen = (title: string, message?: string) => {
 };
 
 const SplashScreen = createPlaceholderScreen('Loading', 'Preparing your workspace...');
-
-const OnboardingScreen = () => {
-  const dispatch = useDispatch();
-
-  return (
-    <View style={styles.onboardingContainer}>
-      <View style={styles.heroPanel}>
-        <Text style={styles.heroEyebrow}>School Bus Tracker</Text>
-        <Text style={styles.heroTitle}>Open a working demo instead of the placeholder auth flow.</Text>
-        <Text style={styles.heroSubtitle}>
-          Choose the interface you want to preview on your phone.
-        </Text>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.demoButton, styles.parentButton]}
-        onPress={() => dispatch(setUser(DEMO_USERS.parent))}
-      >
-        <Text style={styles.demoButtonTitle}>Parent Demo</Text>
-        <Text style={styles.demoButtonSubtitle}>Live tracking, children cards, alerts</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={[styles.demoButton, styles.driverButton]}
-        onPress={() => dispatch(setUser(DEMO_USERS.driver))}
-      >
-        <Text style={styles.demoButtonTitle}>Driver Demo</Text>
-        <Text style={styles.demoButtonSubtitle}>Trip controls, attendance, emergency actions</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={[styles.demoButton, styles.adminButton]}
-        onPress={() => dispatch(setUser(DEMO_USERS.admin))}
-      >
-        <Text style={styles.demoButtonTitle}>Admin Demo</Text>
-        <Text style={styles.demoButtonSubtitle}>Dashboard shell and admin navigation</Text>
-      </TouchableOpacity>
-    </View>
-  );
-};
-
-const LoginScreen = createPlaceholderScreen('Login');
+const LoginScreen = CommonLoginScreen;
 const RegisterScreen = createPlaceholderScreen('Register');
 const VerifyPhoneScreen = createPlaceholderScreen('Verify Phone');
-const DriverProfileScreen = createPlaceholderScreen('Driver Profile');
 const AdminHomeScreen = createPlaceholderScreen('Admin Dashboard');
 const AdminUsersScreen = createPlaceholderScreen('User Management');
 const AdminBusesScreen = createPlaceholderScreen('Bus Management');
@@ -138,10 +68,7 @@ const parentTabIcons: Record<string, MaterialIconName> = {
 
 const AuthStack = () => (
   <Stack.Navigator id="auth-stack" screenOptions={{ headerShown: false }}>
-    <Stack.Screen name="Onboarding" component={OnboardingScreen} />
     <Stack.Screen name="Login" component={LoginScreen} />
-    <Stack.Screen name="Register" component={RegisterScreen} />
-    <Stack.Screen name="VerifyPhone" component={VerifyPhoneScreen} />
   </Stack.Navigator>
 );
 
@@ -300,17 +227,18 @@ const AdminStack = () => (
 );
 
 export const AppNavigator = () => {
+  const dispatch = useDispatch<any>();
   const { isAuthenticated, user } = useSelector((state: RootState) => state.auth);
   const [isLoading, setIsLoading] = React.useState(true);
 
   React.useEffect(() => {
-    // Check for stored token
     const checkToken = async () => {
-      // Implementation
+      await dispatch(hydrateAuth());
       setIsLoading(false);
     };
+
     checkToken();
-  }, []);
+  }, [dispatch]);
 
   if (isLoading) {
     return <SplashScreen />;

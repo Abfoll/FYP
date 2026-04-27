@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  CircularProgress,
   Box,
   Button,
   Card,
@@ -21,8 +22,26 @@ import {
   Send as SendIcon
 } from '@mui/icons-material';
 import { toast } from 'react-toastify';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSocket } from '../../hooks';
 import { managedParents, managedRoutes } from '../../data/operations';
+import { api } from '../../services/api';
+
+interface AdminAccount {
+  _id: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  role: 'admin' | 'driver' | 'parent' | 'attender';
+  isVerified: boolean;
+  isActive: boolean;
+}
+
+interface UsersResponse {
+  success: boolean;
+  count: number;
+  users: AdminAccount[];
+}
 
 interface CommunicationLog {
   id: number;
@@ -34,12 +53,39 @@ interface CommunicationLog {
 export const Parents: React.FC = () => {
   const navigate = useNavigate();
   const { emit } = useSocket();
+  const queryClient = useQueryClient();
 
   const [audience, setAudience] = useState<string>('all');
   const [message, setMessage] = useState('Reminder: Please open the parent app to review your child\'s trip and pending fees.');
   const [logs, setLogs] = useState<CommunicationLog[]>([]);
 
   const routeMap = useMemo(() => new Map(managedRoutes.map((route) => [route.id, route.name])), []);
+
+  const { data: parentUsersData, isLoading: parentUsersLoading } = useQuery({
+    queryKey: ['admin-users', 'parent'],
+    queryFn: async () => {
+      const response = await api.get<UsersResponse>('/admin/users', { params: { role: 'parent' } });
+      return response.data.users;
+    }
+  });
+
+  const approveParentMutation = useMutation({
+    mutationFn: async (userId: string) => {
+      await api.patch(`/admin/users/${userId}/approval`, { isVerified: true, isActive: true });
+    },
+    onSuccess: () => {
+      toast.success('Parent account approved.');
+      queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message || 'Unable to approve parent account.');
+    }
+  });
+
+  const pendingParents = useMemo(
+    () => (parentUsersData || []).filter((user) => !user.isVerified),
+    [parentUsersData]
+  );
 
   const filteredParents = useMemo(() => {
     if (audience === 'all') {
@@ -95,7 +141,7 @@ export const Parents: React.FC = () => {
               <Stack direction="row" justifyContent="space-between">
                 <Box>
                   <Typography variant="body2" color="text.secondary">Registered parents</Typography>
-                  <Typography variant="h4" fontWeight={700}>{managedParents.length}</Typography>
+                  <Typography variant="h4" fontWeight={700}>{parentUsersData?.length ?? managedParents.length}</Typography>
                 </Box>
                 <PeopleIcon color="primary" />
               </Stack>
@@ -164,6 +210,38 @@ export const Parents: React.FC = () => {
         </Grid>
 
         <Grid size={{ xs: 12, md: 4 }}>
+          <Card sx={{ mb: 3 }}>
+            <CardContent>
+              <Typography variant="h6" gutterBottom>Pending parent approvals</Typography>
+              {parentUsersLoading ? (
+                <CircularProgress size={24} />
+              ) : (
+                <Stack spacing={1.25}>
+                  {pendingParents.length === 0 && (
+                    <Typography variant="body2" color="text.secondary">No pending parent approvals.</Typography>
+                  )}
+                  {pendingParents.map((account) => (
+                    <Card key={account._id} variant="outlined">
+                      <CardContent>
+                        <Typography fontWeight={700} variant="body2">{account.fullName}</Typography>
+                        <Typography variant="caption" color="text.secondary">{account.email}</Typography>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          sx={{ mt: 1.5 }}
+                          onClick={() => approveParentMutation.mutate(account._id)}
+                          disabled={approveParentMutation.isPending}
+                        >
+                          Approve parent login
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </Stack>
+              )}
+            </CardContent>
+          </Card>
+
           <Card sx={{ mb: 3 }}>
             <CardContent>
               <Typography variant="h6" gutterBottom>Send app reminder</Typography>

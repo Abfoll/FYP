@@ -3,7 +3,6 @@ require('dotenv').config();
 require('express-async-errors');
 const express = require('express');
 const http = require('http');
-const mongoose = require('mongoose');
 const Redis = require('ioredis');
 const { Server } = require('socket.io');
 const { createAdapter } = require('@socket.io/redis-adapter');
@@ -21,12 +20,12 @@ const Queue = require('bull');
 const { createBullBoard } = require('@bull-board/api');
 const { BullAdapter } = require('@bull-board/api/bullAdapter');
 const { ExpressAdapter } = require('@bull-board/express');
+const firebaseAdmin = require('./src/services/firebaseAdmin');
 
-// Import configurations
-const connectDB = require('./src/config/database');
 const logger = require('./src/utils/logger');
 const { typeDefs, resolvers } = require('./src/graphql');
 const setupSocket = require('./src/socket');
+const { startFirebaseBusTracker } = require('./src/services/firebaseRealtimeTracker');
 const { errorHandler } = require('./src/middleware/errorHandler');
 const { notFound } = require('./src/middleware/notFound');
 
@@ -36,6 +35,7 @@ const userRoutes = require('./src/routes/user.routes');
 const busRoutes = require('./src/routes/bus.routes');
 const routeRoutes = require('./src/routes/route.routes');
 const studentRoutes = require('./src/routes/student.routes');
+const stopsRoutes = require('./src/routes/stops.routes');
 const tripRoutes = require('./src/routes/trip.routes');
 const parentRoutes = require('./src/routes/parent.routes');
 const driverRoutes = require('./src/routes/driver.routes');
@@ -46,15 +46,17 @@ const analyticsRoutes = require('./src/routes/analytics.routes');
 const app = express();
 const server = http.createServer(app);
 
-// Redis client setup
-const redisClient = new Redis({
-  host: process.env.REDIS_HOST,
-  port: process.env.REDIS_PORT,
-  password: process.env.REDIS_PASSWORD,
-  retryStrategy: (times) => Math.min(times * 50, 2000)
-});
+const hasRedisConfig = Boolean(process.env.REDIS_URL || process.env.REDIS_HOST);
+const redisClient = hasRedisConfig
+  ? new Redis(process.env.REDIS_URL || {
+      host: process.env.REDIS_HOST,
+      port: process.env.REDIS_PORT,
+      password: process.env.REDIS_PASSWORD,
+      retryStrategy: (times) => Math.min(times * 50, 2000)
+    })
+  : null;
 
-const redisSubClient = redisClient.duplicate();
+const redisSubClient = redisClient ? redisClient.duplicate() : null;
 
 // Socket.io with Redis adapter
 const io = new Server(server, {
@@ -64,26 +66,30 @@ const io = new Server(server, {
   }
 });
 
-io.adapter(createAdapter(redisClient, redisSubClient));
+if (redisClient && redisSubClient) {
+  io.adapter(createAdapter(redisClient, redisSubClient));
+}
 setupSocket(io);
+startFirebaseBusTracker(io);
 
-// Queue setup
-const locationQueue = new Queue('location updates', {
-  redis: { host: process.env.REDIS_HOST, port: process.env.REDIS_PORT }
-});
+let serverAdapter = null;
+if (redisClient) {
+  const locationQueue = new Queue('location updates', {
+    redis: { host: process.env.REDIS_HOST, port: process.env.REDIS_PORT }
+  });
 
-const notificationQueue = new Queue('notifications', {
-  redis: { host: process.env.REDIS_HOST, port: process.env.REDIS_PORT }
-});
+  const notificationQueue = new Queue('notifications', {
+    redis: { host: process.env.REDIS_HOST, port: process.env.REDIS_PORT }
+  });
 
-// Bull Board for queue monitoring
-const serverAdapter = new ExpressAdapter();
-serverAdapter.setBasePath('/admin/queues');
+  serverAdapter = new ExpressAdapter();
+  serverAdapter.setBasePath('/admin/queues');
 
-createBullBoard({
-  queues: [new BullAdapter(locationQueue), new BullAdapter(notificationQueue)],
-  serverAdapter
-});
+  createBullBoard({
+    queues: [new BullAdapter(locationQueue), new BullAdapter(notificationQueue)],
+    serverAdapter
+  });
+}
 
 // Security middleware
 app.use(helmet({
@@ -134,8 +140,6 @@ app.use(fileUpload({
 app.use('/uploads', express.static('uploads'));
 
 // Connect to MongoDB
-connectDB();
-
 // GraphQL setup
 const schema = makeExecutableSchema({ typeDefs, resolvers });
 const apolloServer = new ApolloServer({
@@ -156,6 +160,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/buses', busRoutes);
 app.use('/api/routes', routeRoutes);
 app.use('/api/students', studentRoutes);
+app.use('/api/stops', stopsRoutes);
 app.use('/api/trips', tripRoutes);
 app.use('/api/parents', parentRoutes);
 app.use('/api/drivers', driverRoutes);
@@ -164,7 +169,9 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/analytics', analyticsRoutes);
 
 // Bull Board UI
-app.use('/admin/queues', serverAdapter.getRouter());
+if (serverAdapter) {
+  app.use('/admin/queues', serverAdapter.getRouter());
+}
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -172,8 +179,8 @@ app.get('/health', (req, res) => {
     status: 'OK',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
-    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-    redis: redisClient.status === 'ready' ? 'connected' : 'disconnected'
+    firebase: firebaseAdmin.apps.length > 0 ? 'ready' : 'not_ready',
+    redis: redisClient ? redisClient.status : 'disabled'
   });
 });
 
@@ -197,10 +204,13 @@ process.on('SIGTERM', () => {
   logger.info('SIGTERM signal received: closing HTTP server');
   server.close(() => {
     logger.info('HTTP server closed');
-    mongoose.connection.close(false, () => {
-      logger.info('MongoDB connection closed');
-      process.exit(0);
-    });
+    if (redisClient) {
+      redisClient.quit().catch(() => {});
+    }
+    if (redisSubClient) {
+      redisSubClient.quit().catch(() => {});
+    }
+    process.exit(0);
   });
 });
 

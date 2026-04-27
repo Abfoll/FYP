@@ -1,19 +1,10 @@
 // backend/src/services/notificationService.js
-const admin = require('firebase-admin');
+const admin = require('./firebaseAdmin');
 const axios = require('axios');
 const Queue = require('bull');
 const redisClient = require('../config/redis');
 const User = require('../models/User');
 const logger = require('../utils/logger');
-
-// Initialize Firebase
-admin.initializeApp({
-  credential: admin.credential.cert({
-    projectId: process.env.FIREBASE_PROJECT_ID,
-    privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-    clientEmail: process.env.FIREBASE_CLIENT_EMAIL
-  })
-});
 
 // Notification queue
 const notificationQueue = new Queue('notifications', {
