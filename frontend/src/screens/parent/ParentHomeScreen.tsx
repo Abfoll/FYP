@@ -37,6 +37,15 @@ type ShortcutItem = {
   phone?: string;
 };
 
+const normalizeBusKey = (value: unknown): string | null => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const normalized = String(value).trim().toLowerCase();
+  return normalized || null;
+};
+
 const SHORTCUTS: ShortcutItem[] = [
   {
     key: 'contact-school',
@@ -97,6 +106,7 @@ const ParentHomeScreen = () => {
   const { unreadCount } = useSelector((state: RootState) => state.notification);
   const [refreshing, setRefreshing] = useState(false);
   const [mapRegion, setMapRegion] = useState<any>(null);
+  const [latestBusLocation, setLatestBusLocation] = useState<any>(null);
   const [now, setNow] = useState(new Date());
 
   const pulseAnim = React.useRef(new Animated.Value(1)).current;
@@ -110,10 +120,20 @@ const ParentHomeScreen = () => {
   const { emit, on, off } = useSocket();
 
   useEffect(() => {
-    if (selectedChild) {
+    if (selectedChild?.busLocation) {
       updateMapRegion();
+      return;
     }
-  }, [selectedChild]);
+
+    if (latestBusLocation) {
+      setMapRegion({
+        latitude: latestBusLocation.lat,
+        longitude: latestBusLocation.lng,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01
+      });
+    }
+  }, [selectedChild, latestBusLocation]);
 
   useEffect(() => {
     if (!selectedChild?.busId && !selectedChild?.busNumber) {
@@ -239,12 +259,20 @@ const ParentHomeScreen = () => {
       return;
     }
 
+    const nextBusLocation = {
+      lat: latitude,
+      lng: longitude,
+      speed: data?.speed
+    };
+
+    setLatestBusLocation(nextBusLocation);
+
+    const incomingBusKeys = [normalizeBusKey(data?.busId), normalizeBusKey(data?.busNumber)].filter(Boolean);
+    const childBusKeys = [normalizeBusKey(selectedChild?.busId), normalizeBusKey(selectedChild?.busNumber)].filter(Boolean);
+
     const matchesSelectedChild =
-      selectedChild &&
-      (data?.busId === selectedChild.busId ||
-        data?.busNumber === selectedChild.busNumber ||
-        data?.busId === selectedChild.busNumber ||
-        data?.busNumber === selectedChild.busId);
+      !!selectedChild &&
+      incomingBusKeys.some((key) => childBusKeys.includes(key));
 
     if (!matchesSelectedChild) {
       return;
@@ -255,8 +283,7 @@ const ParentHomeScreen = () => {
       busId: data?.busId || selectedChild.busId,
       busNumber: data?.busNumber || selectedChild.busNumber,
       busLocation: {
-        lat: latitude,
-        lng: longitude,
+        ...nextBusLocation,
         speed: data?.speed ?? selectedChild.busLocation?.speed
       },
       eta: data?.eta ?? selectedChild.eta
@@ -293,6 +320,16 @@ const ParentHomeScreen = () => {
       setMapRegion({
         latitude: selectedChild.busLocation.lat,
         longitude: selectedChild.busLocation.lng,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01
+      });
+      return;
+    }
+
+    if (latestBusLocation) {
+      setMapRegion({
+        latitude: latestBusLocation.lat,
+        longitude: latestBusLocation.lng,
         latitudeDelta: 0.01,
         longitudeDelta: 0.01
       });
@@ -481,7 +518,7 @@ const ParentHomeScreen = () => {
             <View style={styles.mapHeader}>
               <View>
                 <Text style={styles.mapTitle}>{selectedChild ? selectedChild.fullName : t('selectChild')}</Text>
-                <Text style={styles.mapSubtitle}>{selectedChild?.pickupStop?.name ?? 'Route stop unavailable'}</Text>
+                <Text style={styles.mapSubtitle}>{selectedChild?.pickupStop?.name ?? 'Live stop unavailable'}</Text>
               </View>
               <View style={styles.statusPill}>
                 <Icon name="verified-user" size={16} color="#0F766E" />
@@ -492,22 +529,25 @@ const ParentHomeScreen = () => {
             <View style={styles.routeRibbon}>
               <View style={styles.routeRibbonItem}>
                 <Icon name="trip-origin" size={15} color="#0F4C81" />
-                <Text style={styles.routeRibbonText}>{selectedChild?.pickupStop?.name ?? 'Pickup stop'}</Text>
+                <Text style={styles.routeRibbonText}>{selectedChild?.pickupStop?.name ?? 'Live stop unavailable'}</Text>
               </View>
               <View style={styles.routeDivider} />
               <View style={styles.routeRibbonItem}>
                 <Icon name="school" size={15} color="#16A34A" />
-                <Text style={styles.routeRibbonText}>{selectedChild?.dropoffStop?.name ?? 'School gate'}</Text>
+                <Text style={styles.routeRibbonText}>{selectedChild?.dropoffStop?.name ?? 'Live destination unavailable'}</Text>
               </View>
             </View>
 
             <View style={styles.mapContainer}>
               {mapRegion ? (
                 <MapView style={styles.map} region={mapRegion} showsUserLocation showsMyLocationButton>
-                  {selectedChild?.busLocation && (
+                  {(selectedChild?.busLocation || latestBusLocation) && (
                     <Marker
-                      coordinate={{ latitude: selectedChild.busLocation.lat, longitude: selectedChild.busLocation.lng }}
-                      title={`Bus ${selectedChild.busNumber}`}
+                      coordinate={{
+                        latitude: selectedChild?.busLocation?.lat ?? latestBusLocation.lat,
+                        longitude: selectedChild?.busLocation?.lng ?? latestBusLocation.lng
+                      }}
+                      title={`Bus ${selectedChild?.busNumber ?? 'Live Bus'}`}
                     >
                       <View style={styles.busMarkerWrap}>
                         <Icon name="directions-bus" size={26} color="#0C4A6E" />
@@ -524,10 +564,13 @@ const ParentHomeScreen = () => {
                       pinColor={COLORS.secondary}
                     />
                   )}
-                  {selectedChild?.busLocation && selectedChild?.pickupStop && (
+                  {(selectedChild?.busLocation || latestBusLocation) && selectedChild?.pickupStop && (
                     <Polyline
                       coordinates={[
-                        { latitude: selectedChild.busLocation.lat, longitude: selectedChild.busLocation.lng },
+                        {
+                          latitude: selectedChild?.busLocation?.lat ?? latestBusLocation.lat,
+                          longitude: selectedChild?.busLocation?.lng ?? latestBusLocation.lng
+                        },
                         {
                           latitude: selectedChild.pickupStop.location.coordinates[1],
                           longitude: selectedChild.pickupStop.location.coordinates[0]

@@ -39,7 +39,7 @@ const DEFAULT_ROUTES = [
   }
 ];
 
-const normalizeBusId = (req) => req.query.busId || req.body.busId || 'bus-1';
+const normalizeBusId = (req) => req.query.busId || req.body.busId || 'bus01';
 
 const defaultStats = () => ({
   totalCompletedTrips: 0,

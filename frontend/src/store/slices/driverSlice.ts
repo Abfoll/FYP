@@ -104,8 +104,8 @@ const INITIAL_STATS: DriverStats = {
 const initialState: DriverState = {
   currentTrip: null,
   busInfo: {
-    id: 'bus-1',
-    busNumber: 'SB-101',
+    id: 'bus01',
+    busNumber: 'bus01',
     assignedRoute: 'route-1'
   },
   availableRoutes: ADDIS_ABABA_ROUTES,

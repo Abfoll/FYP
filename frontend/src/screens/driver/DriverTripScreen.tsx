@@ -183,7 +183,7 @@ const DriverTripScreen = () => {
       }
 
       await api.post(`/trips/${trip.id}/record-boarding`, {
-        busId: busInfo?.id || 'bus-1',
+        busId: busInfo?.id || 'bus01',
         studentId: student.id,
         stopIndex: currentStopIndex,
         status,
@@ -237,7 +237,7 @@ const DriverTripScreen = () => {
           onPress: async () => {
             try {
                       await api.post(`/trips/${trip.id}/complete`, {
-                        busId: busInfo?.id || 'bus-1',
+                        busId: busInfo?.id || 'bus01',
                         onTime: true,
                         distance: 12
                       });

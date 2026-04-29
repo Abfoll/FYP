@@ -68,7 +68,7 @@ const DriverAttendanceScreen = () => {
 
   const markStudent = async (student: Student, status: 'present' | 'absent') => {
     const payload = {
-      busId: busInfo?.id || 'bus-1',
+      busId: busInfo?.id || 'bus01',
       studentId: student.id,
       studentName: student.fullName,
       stopName: currentTrip?.checkpoints?.[0]?.stopName ?? 'Current Stop',

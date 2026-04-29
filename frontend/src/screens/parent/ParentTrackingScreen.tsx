@@ -23,6 +23,15 @@ import { useTranslation } from '../../hooks/useTranslation';
 const { width, height } = Dimensions.get('window');
 const DEFAULT_AVATAR_URI = 'https://placehold.co/100x100/png';
 
+const normalizeBusKey = (value: unknown): string | null => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const normalized = String(value).trim().toLowerCase();
+  return normalized || null;
+};
+
 const ParentTrackingScreen = ({ navigation, route }) => {
   const dispatch = useDispatch<any>();
   const { t } = useTranslation();
@@ -34,6 +43,7 @@ const ParentTrackingScreen = ({ navigation, route }) => {
   const [nextStop, setNextStop] = useState(null);
   const mapRef = useRef(null);
   const { socket, emit, on, off } = useSocket();
+  const liveBusLocation = trackingData?.busLocation || selectedChild?.busLocation || null;
 
   useEffect(() => {
     if (!selectedChild && children.length > 0) {
@@ -113,13 +123,10 @@ const ParentTrackingScreen = ({ navigation, route }) => {
       }
     }));
 
-    if (
-      selectedChild &&
-      (data?.busId === selectedChild.busId ||
-        data?.busNumber === selectedChild.busNumber ||
-        data?.busId === selectedChild.busNumber ||
-        data?.busNumber === selectedChild.busId)
-    ) {
+    const incomingBusKeys = [normalizeBusKey(data?.busId), normalizeBusKey(data?.busNumber)].filter(Boolean);
+    const childBusKeys = [normalizeBusKey(selectedChild?.busId), normalizeBusKey(selectedChild?.busNumber)].filter(Boolean);
+
+    if (selectedChild && incomingBusKeys.some((key) => childBusKeys.includes(key))) {
       dispatch(
         selectChild({
           ...selectedChild,
@@ -245,8 +252,8 @@ const ParentTrackingScreen = ({ navigation, route }) => {
         style={styles.map}
         provider={PROVIDER_GOOGLE}
         initialRegion={{
-          latitude: selectedChild?.busLocation?.lat || 9.022736,
-          longitude: selectedChild?.busLocation?.lng || 38.763611,
+          latitude: liveBusLocation?.lat || selectedChild?.busLocation?.lat || 9.022736,
+          longitude: liveBusLocation?.lng || selectedChild?.busLocation?.lng || 38.763611,
           latitudeDelta: 0.05,
           longitudeDelta: 0.05
         }}
@@ -255,13 +262,13 @@ const ParentTrackingScreen = ({ navigation, route }) => {
         showsTraffic
       >
         {/* Bus Marker */}
-        {trackingData?.busLocation && (
+        {liveBusLocation && (
           <Marker
             coordinate={{
-              latitude: trackingData.busLocation.lat,
-              longitude: trackingData.busLocation.lng
+              latitude: liveBusLocation.lat,
+              longitude: liveBusLocation.lng
             }}
-            title={`Bus ${trackingData.busNumber}`}
+            title={`Bus ${trackingData?.busNumber || selectedChild?.busNumber || 'Live Bus'}`}
           >
             <View style={styles.busMarker}>
               <Icon name="directions-bus" size={30} color={COLORS.white} />

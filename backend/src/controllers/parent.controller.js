@@ -32,26 +32,44 @@ exports.getMyChildren = async (req, res, next) => {
     }
 
     const students = serializeQuery(querySnapshot);
-    const busIds = [...new Set(students.map((item) => item.busId).filter(Boolean))];
+    const busIds = [
+      ...new Set(
+        students
+          .flatMap((item) => [item.busId, item.busNumber, item.externalBusId])
+          .filter(Boolean)
+      )
+    ];
 
     const buses = {};
     const driverStates = {};
 
     await Promise.all(
       busIds.map(async (busId) => {
-        const [busDoc, stateDoc] = await Promise.all([
+        const [busDocById, busDocByNumber, busDocByExternalId, stateDoc] = await Promise.all([
           collections.buses.doc(busId).get(),
+          collections.buses.where('busNumber', '==', busId).limit(1).get(),
+          collections.buses.where('externalBusId', '==', busId).limit(1).get(),
           collections.driverStates.doc(busId).get()
         ]);
 
-        buses[busId] = serializeDoc(busDoc);
+        const resolvedBusDoc =
+          !busDocById.empty && busDocById.exists
+            ? busDocById
+            : !busDocByNumber.empty
+              ? busDocByNumber.docs[0]
+              : !busDocByExternalId.empty
+                ? busDocByExternalId.docs[0]
+                : null;
+
+        buses[busId] = resolvedBusDoc ? serializeDoc(resolvedBusDoc) : {};
         driverStates[busId] = serializeDoc(stateDoc);
       })
     );
 
     const children = students.map((student) => {
-      const bus = buses[student.busId] || {};
-      const state = driverStates[student.busId] || {};
+      const resolvedBusKey = student.busId || student.busNumber || student.externalBusId || null;
+      const bus = resolvedBusKey ? buses[resolvedBusKey] || {} : {};
+      const state = resolvedBusKey ? driverStates[resolvedBusKey] || {} : {};
       const activeTrip = state.currentTrip || null;
 
       return {
@@ -63,7 +81,7 @@ exports.getMyChildren = async (req, res, next) => {
         status: computeStatus(student, activeTrip),
         eta: computeEta(activeTrip),
         busTemperature: Number(bus?.currentTemperature || 25),
-        busId: student.busId || null,
+        busId: resolvedBusKey,
         busNumber: bus?.busNumber || null,
         activeTrip: activeTrip?.id || null,
         busLocation: bus?.currentLocation || null,

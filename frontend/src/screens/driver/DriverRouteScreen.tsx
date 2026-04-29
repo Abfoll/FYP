@@ -16,7 +16,7 @@ const DriverRouteScreen = () => {
     dispatch(selectDriverRoute(routeId));
     try {
       await api.put('/drivers/route', {
-        busId: busInfo?.id || 'bus-1',
+        busId: busInfo?.id || 'bus01',
         routeId
       });
     } catch (error) {

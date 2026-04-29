@@ -4,7 +4,7 @@ import { MaterialIcons as Icon } from '@expo/vector-icons';
 import { Card, Chip } from 'react-native-paper';
 
 const notifications = [
-  { id: 'n1', type: 'arrival', title: 'Bus reached pickup stop', message: 'Bus SB-101 is now at Bole Atlas stop.', time: '2 min ago', icon: 'directions-bus' as const },
+  { id: 'n1', type: 'arrival', title: 'Live bus update', message: 'The bus location was updated from Firebase RTDB.', time: '2 min ago', icon: 'directions-bus' as const },
   { id: 'n2', type: 'safety', title: 'Speed normalized', message: 'Driver reduced speed to safe range.', time: '12 min ago', icon: 'speed' as const },
   { id: 'n3', type: 'update', title: 'Temperature update', message: 'Bus cabin temperature is 26°C.', time: '24 min ago', icon: 'thermostat' as const }
 ];

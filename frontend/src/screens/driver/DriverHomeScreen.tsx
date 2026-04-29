@@ -75,7 +75,7 @@ const DriverHomeScreen = () => {
         studentsBoarded: number;
         onTimePercentage: number;
         distance: number;
-      }>(`/drivers/stats?busId=${busInfo?.id || 'bus-1'}`);
+      }>(`/drivers/stats?busId=${busInfo?.id || 'bus01'}`);
 
       dispatch(syncDriverStats(response.data));
     } catch (error) {
@@ -188,7 +188,7 @@ const DriverHomeScreen = () => {
 
   const checkActiveTrip = async () => {
     try {
-      const response = await api.get(`/drivers/active-trip?busId=${busInfo?.id || 'bus-1'}`);
+      const response = await api.get(`/drivers/active-trip?busId=${busInfo?.id || 'bus01'}`);
       if (response.data) {
         dispatch(startDriverTrip({ trip: response.data }));
         navigation.navigate('Trip', { trip: response.data });
@@ -353,7 +353,7 @@ const DriverHomeScreen = () => {
         studentsBoarded: number;
         onTimePercentage: number;
         distance: number;
-      }>(`/drivers/stats?busId=${busInfo?.id || 'bus-1'}`);
+      }>(`/drivers/stats?busId=${busInfo?.id || 'bus01'}`);
 
       dispatch(syncDriverStats(response.data));
     } catch (error) {

@@ -1,11 +1,52 @@
 const admin = require('./firebaseAdmin');
 const { collections } = require('./firestore');
 const logger = require('../utils/logger');
+const fs = require('fs');
+const path = require('path');
+const { getBusRoomNames } = require('../utils/busRooms');
+const { setLatestBusLocation } = require('../utils/busLocationCache');
 
 const busesRefPath = process.env.FIREBASE_RTDB_BUS_PATH || 'buses';
-const busesRef = admin.database().ref(busesRefPath);
+const firebaseDatabaseURL =
+  process.env.FIREBASE_DATABASE_URL ||
+  (process.env.FIREBASE_PROJECT_ID
+    ? `https://${process.env.FIREBASE_PROJECT_ID}-default-rtdb.firebaseio.com`
+    : null);
+const normalizedFirebaseDatabaseURL = firebaseDatabaseURL ? firebaseDatabaseURL.replace(/\/$/, '') : null;
+const pollIntervalMs = Number(process.env.FIREBASE_RTDB_POLL_INTERVAL_MS || 2000);
+
+const hasInlineServiceAccount = Boolean(
+  process.env.FIREBASE_PROJECT_ID &&
+    process.env.FIREBASE_PRIVATE_KEY &&
+    process.env.FIREBASE_CLIENT_EMAIL
+);
+
+const resolveServiceAccountPath = () => {
+  const serviceAccountPath =
+    process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+  if (!serviceAccountPath) {
+    return null;
+  }
+
+  return path.isAbsolute(serviceAccountPath)
+    ? serviceAccountPath
+    : path.resolve(process.cwd(), serviceAccountPath);
+};
+
+const hasServiceAccountFile = (() => {
+  const resolvedPath = resolveServiceAccountPath();
+  return Boolean(resolvedPath && fs.existsSync(resolvedPath));
+})();
+
+const hasRealtimeDatabaseEmulator = Boolean(process.env.FIREBASE_DATABASE_EMULATOR_HOST);
+
+const canUseRealtimeDatabase =
+  hasInlineServiceAccount || hasServiceAccountFile || hasRealtimeDatabaseEmulator;
 
 let listenerStarted = false;
+let pollTimer = null;
+let lastEmittedSnapshots = new Map();
 
 const normalizeNumber = (value) => {
   if (value === null || value === undefined || value === '') {
@@ -61,6 +102,7 @@ const findBusDoc = async (busKey) => {
 const upsertBusRecord = async (payload) => {
   const currentLocation = buildCurrentLocation(payload);
   const busDoc = await findBusDoc(payload.busNumber);
+  const stableBusDocId = String(payload.busId || payload.busNumber).trim();
 
   if (busDoc) {
     await busDoc.ref.set(
@@ -78,7 +120,7 @@ const upsertBusRecord = async (payload) => {
     return;
   }
 
-  const docRef = collections.buses.doc();
+  const docRef = collections.buses.doc(stableBusDocId);
   await docRef.set({
     busNumber: payload.busNumber,
     plateNumber: null,
@@ -101,6 +143,8 @@ const upsertBusRecord = async (payload) => {
 };
 
 const emitBusLocation = (io, payload) => {
+  setLatestBusLocation(payload);
+
   const roomPayload = {
     busId: payload.busId,
     busNumber: payload.busNumber,
@@ -116,11 +160,15 @@ const emitBusLocation = (io, payload) => {
     source: payload.source
   };
 
-  io.to(`bus:${String(payload.busId).toLowerCase()}`).emit('bus-location', roomPayload);
-  if (payload.busNumber && payload.busNumber !== payload.busId) {
-    io.to(`busnum:${String(payload.busNumber).toLowerCase()}`).emit('bus-location', roomPayload);
+  const rooms = getBusRoomNames({ busId: payload.busId, busNumber: payload.busNumber });
+  if (rooms.length === 0) {
+    io.emit('bus-location', roomPayload);
+    return;
   }
-  io.emit('bus-location', roomPayload);
+
+  rooms.forEach((room) => {
+    io.to(room).emit('bus-location', roomPayload);
+  });
 };
 
 const handleSnapshot = async (io, snapshot) => {
@@ -134,12 +182,103 @@ const handleSnapshot = async (io, snapshot) => {
   emitBusLocation(io, payload);
 };
 
+const emitPolledBus = async (io, busKey, value, { syncFirestore } = { syncFirestore: false }) => {
+  const payload = normalizeBusPayload(busKey, value);
+
+  if (payload.lat === null || payload.lng === null) {
+    return;
+  }
+
+  const snapshotKey = `${payload.busId}:${payload.lat}:${payload.lng}:${payload.timestamp}`;
+  if (lastEmittedSnapshots.get(payload.busId) === snapshotKey) {
+    return;
+  }
+
+  lastEmittedSnapshots.set(payload.busId, snapshotKey);
+
+  if (syncFirestore) {
+    try {
+      await upsertBusRecord(payload);
+    } catch (error) {
+      logger.warn(
+        'Firebase RTDB polling could not sync Firestore bus record, continuing with socket emit:',
+        error.message
+      );
+    }
+  }
+
+  emitBusLocation(io, payload);
+};
+
+const pollFirebaseBusData = async (io) => {
+  if (!normalizedFirebaseDatabaseURL) {
+    logger.warn('Firebase RTDB polling skipped: FIREBASE_DATABASE_URL is missing.');
+    return;
+  }
+
+  const response = await fetch(`${normalizedFirebaseDatabaseURL}/${busesRefPath}.json`);
+
+  if (!response.ok) {
+    throw new Error(`Firebase RTDB poll failed with status ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  if (!data) {
+    return;
+  }
+
+  if (typeof data === 'object' && !Array.isArray(data) && ('lat' in data || 'lng' in data || 'lon' in data)) {
+    await emitPolledBus(io, data.busId || data.busNumber || 'bus', data, { syncFirestore: false });
+    return;
+  }
+
+  await Promise.all(
+    Object.entries(data).map(async ([busKey, value]) => {
+      if (!value || typeof value !== 'object') {
+        return;
+      }
+
+      await emitPolledBus(io, busKey, value, { syncFirestore: false });
+    })
+  );
+};
+
+const startFirebasePollingFallback = (io) => {
+  if (pollTimer) {
+    return;
+  }
+
+  if (!normalizedFirebaseDatabaseURL) {
+    logger.info('Firebase RTDB polling fallback disabled: no FIREBASE_DATABASE_URL configured.');
+    return;
+  }
+
+  const runPoll = async () => {
+    try {
+      await pollFirebaseBusData(io);
+    } catch (error) {
+      logger.error('Firebase RTDB polling error:', error);
+    }
+  };
+
+  runPoll();
+  pollTimer = setInterval(runPoll, pollIntervalMs);
+  logger.info(`Firebase RTDB polling fallback enabled for /${busesRefPath} every ${pollIntervalMs}ms`);
+};
+
 const startFirebaseBusTracker = (io) => {
   if (listenerStarted) {
     return;
   }
 
+  if (!canUseRealtimeDatabase) {
+    startFirebasePollingFallback(io);
+    return;
+  }
+
   listenerStarted = true;
+  const busesRef = admin.database().ref(busesRefPath);
 
   busesRef.on(
     'child_added',

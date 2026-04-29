@@ -1,7 +1,71 @@
 // mobile/src/config/index.ts
+import { NativeModules } from 'react-native';
+import Constants from 'expo-constants';
+
+const LOCAL_API_BASE_URL = 'http://localhost:5000';
+
+function normalizeHost(hostLike: string | null | undefined): string | null {
+  if (!hostLike || typeof hostLike !== 'string') {
+    return null;
+  }
+
+  const host = hostLike.split(':')[0]?.trim();
+  if (!host || host === 'localhost' || host === '127.0.0.1') {
+    return null;
+  }
+
+  return host;
+}
+
+function getRuntimeHostBaseUrl(): string | null {
+  const expoHostUri = (Constants.expoConfig as any)?.hostUri as string | undefined;
+  const expoGoDebuggerHost = (Constants.expoGoConfig as any)?.debuggerHost as string | undefined;
+  const manifestDebuggerHost = (Constants.manifest as any)?.debuggerHost as string | undefined;
+  const manifest2Host = (Constants.manifest2 as any)?.extra?.expoClient?.hostUri as string | undefined;
+  const scriptURL = NativeModules?.SourceCode?.scriptURL as string | undefined;
+
+  const host =
+    normalizeHost(expoHostUri) ||
+    normalizeHost(expoGoDebuggerHost) ||
+    normalizeHost(manifestDebuggerHost) ||
+    normalizeHost(manifest2Host) ||
+    (() => {
+      if (!scriptURL || typeof scriptURL !== 'string') {
+        return null;
+      }
+
+      try {
+        const parsed = new URL(scriptURL);
+        return normalizeHost(parsed.host);
+      } catch (_error) {
+        return null;
+      }
+    })();
+
+  return host ? `http://${host}:5000` : null;
+}
+
 const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL?.trim() ||
-  'http://localhost:5000';
+  (() => {
+    const envBaseUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+
+    if (envBaseUrl) {
+      try {
+        const parsed = new URL(envBaseUrl);
+        const isLocalHost = ['localhost', '127.0.0.1', '0.0.0.0'].includes(parsed.hostname);
+
+        if (!isLocalHost && typeof window !== 'undefined') {
+          return LOCAL_API_BASE_URL;
+        }
+
+        return envBaseUrl;
+      } catch (_error) {
+        return typeof window !== 'undefined' ? LOCAL_API_BASE_URL : envBaseUrl;
+      }
+    }
+
+    return getRuntimeHostBaseUrl() || LOCAL_API_BASE_URL;
+  })();
 
 export const API_CONFIG = {
   BASE_URL: API_BASE_URL,

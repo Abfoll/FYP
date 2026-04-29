@@ -1,50 +1,47 @@
-const buildBusRoom = ({ busId, busNumber } = {}) => {
-  const normalizedBusId = typeof busId === 'string' ? busId.trim() : '';
-  if (normalizedBusId) {
-    return `bus:${normalizedBusId.toLowerCase()}`;
-  }
+const { getBusRoomNames, getPrimaryBusRoom } = require('../utils/busRooms');
+const { getLatestBusLocation } = require('../utils/busLocationCache');
 
-  const normalizedBusNumber = typeof busNumber === 'string' ? busNumber.trim() : '';
-  if (normalizedBusNumber) {
-    return `busnum:${normalizedBusNumber.toLowerCase()}`;
-  }
-
-  return null;
-};
-
-const emitToBusRoom = (io, payload, eventName, fallbackEventName) => {
-  const room = buildBusRoom(payload);
-  if (!room) {
+const emitToBusRooms = (io, payload, eventName, fallbackEventName) => {
+  const rooms = getBusRoomNames(payload);
+  if (rooms.length === 0) {
     io.emit(fallbackEventName, payload);
     return;
   }
 
-  io.to(room).emit(eventName, payload);
+  rooms.forEach((room) => {
+    io.to(room).emit(eventName, payload);
+  });
 };
 
 function setupSocket(io) {
   io.on('connection', (socket) => {
     socket.on('join-bus-room', (payload = {}) => {
-      const room = buildBusRoom(payload);
-      if (!room) {
+      const rooms = getBusRoomNames(payload);
+      if (rooms.length === 0) {
         return;
       }
 
-      socket.join(room);
+      rooms.forEach((room) => socket.join(room));
       socket.emit('bus-room-joined', {
-        room,
+        room: getPrimaryBusRoom(payload),
+        rooms,
         busId: payload.busId || null,
         busNumber: payload.busNumber || null
       });
+
+      const latestBusLocation = getLatestBusLocation(payload);
+      if (latestBusLocation) {
+        socket.emit('bus-location', latestBusLocation);
+      }
     });
 
     socket.on('leave-bus-room', (payload = {}) => {
-      const room = buildBusRoom(payload);
-      if (!room) {
+      const rooms = getBusRoomNames(payload);
+      if (rooms.length === 0) {
         return;
       }
 
-      socket.leave(room);
+      rooms.forEach((room) => socket.leave(room));
     });
 
     socket.on('driver-location-update', (payload = {}) => {
@@ -61,28 +58,31 @@ function setupSocket(io) {
         timestamp: location.timestamp || new Date().toISOString()
       };
 
-      const room = buildBusRoom(payload);
-      if (room) {
-        io.to(room).emit('bus-location', busLocationPayload);
-      } else {
+      const rooms = getBusRoomNames(payload);
+      if (rooms.length === 0) {
         io.emit('bus-location', busLocationPayload);
+        return;
       }
+
+      rooms.forEach((room) => {
+        io.to(room).emit('bus-location', busLocationPayload);
+      });
     });
 
     socket.on('stop-arrival', (payload = {}) => {
-      emitToBusRoom(io, payload, 'stop-arrival', 'stop-arrival');
+      emitToBusRooms(io, payload, 'stop-arrival', 'stop-arrival');
     });
 
     socket.on('student-boarded', (payload = {}) => {
-      emitToBusRoom(io, payload, 'student-boarded', 'student-boarded');
+      emitToBusRooms(io, payload, 'student-boarded', 'student-boarded');
     });
 
     socket.on('eta-update', (payload = {}) => {
-      emitToBusRoom(io, payload, 'eta-update', 'eta-update');
+      emitToBusRooms(io, payload, 'eta-update', 'eta-update');
     });
 
     socket.on('trigger-emergency', (payload = {}) => {
-      emitToBusRoom(io, payload, 'emergency-alert', 'emergency-alert');
+      emitToBusRooms(io, payload, 'emergency-alert', 'emergency-alert');
     });
 
     socket.on('disconnect', () => {});

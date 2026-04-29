@@ -6,18 +6,18 @@ import { Card, Chip } from 'react-native-paper';
 import { RootState } from '../../store/store';
 
 const todayRoutes = [
-  { id: 'r1', route: 'Bole Atlas -> School Gate', time: '07:25 AM', status: 'In progress' },
-  { id: 'r2', route: 'School Gate -> Bole Atlas', time: '03:35 PM', status: 'Upcoming' }
+  { id: 'r1', route: 'Live route update', time: '07:25 AM', status: 'In progress' },
+  { id: 'r2', route: 'Return trip pending', time: '03:35 PM', status: 'Upcoming' }
 ];
 
 const nextRoutes = [
-  { id: 'n1', route: 'Bole Atlas -> School Gate', day: 'Tomorrow', time: '07:20 AM' },
-  { id: 'n2', route: 'Bole Atlas -> School Gate', day: 'Friday', time: '07:20 AM' }
+  { id: 'n1', route: 'Next live route', day: 'Tomorrow', time: '07:20 AM' },
+  { id: 'n2', route: 'Next live route', day: 'Friday', time: '07:20 AM' }
 ];
 
 const pastRoutes = [
-  { id: 'p1', route: 'Bole Atlas -> School Gate', date: 'Mon, Mar 10', status: 'Completed' },
-  { id: 'p2', route: 'School Gate -> Bole Atlas', date: 'Sun, Mar 09', status: 'Completed' }
+  { id: 'p1', route: 'Completed live route', date: 'Mon, Mar 10', status: 'Completed' },
+  { id: 'p2', route: 'Completed live route', date: 'Sun, Mar 09', status: 'Completed' }
 ];
 
 const ParentScheduleScreen = () => {
@@ -37,7 +37,7 @@ const ParentScheduleScreen = () => {
           <View style={styles.summaryItem}>
             <Icon name="route" size={20} color="#0F4C81" />
             <Text style={styles.summaryLabel}>Active Route</Text>
-            <Text style={styles.summaryValue}>{selectedChild?.busNumber ?? 'SB-101'}</Text>
+            <Text style={styles.summaryValue}>{selectedChild?.busNumber ?? 'bus01'}</Text>
           </View>
           <View style={styles.summaryItem}>
             <Icon name="access-time" size={20} color="#D97706" />
@@ -47,7 +47,7 @@ const ParentScheduleScreen = () => {
           <View style={styles.summaryItem}>
             <Icon name="near-me" size={20} color="#16A34A" />
             <Text style={styles.summaryLabel}>Stop</Text>
-            <Text style={styles.summaryValue}>{selectedChild?.pickupStop?.name ?? 'Bole Atlas'}</Text>
+            <Text style={styles.summaryValue}>{selectedChild?.pickupStop?.name ?? 'Live stop unavailable'}</Text>
           </View>
         </Card.Content>
       </Card>

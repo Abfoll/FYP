@@ -51,7 +51,7 @@ const DriverCommentsScreen = () => {
 
     try {
       await api.post('/drivers/comments', {
-        busId: busInfo?.id || 'bus-1',
+        busId: busInfo?.id || 'bus01',
         text: trimmed,
         category: selectedCategory,
         tripId: currentTrip?.id
