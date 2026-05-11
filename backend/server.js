@@ -42,6 +42,7 @@ const driverRoutes = require('./src/routes/driver.routes');
 const adminRoutes = require('./src/routes/admin.routes');
 const notificationRoutes = require('./src/routes/notification.routes');
 const analyticsRoutes = require('./src/routes/analytics.routes');
+const paymentRoutes = require('./src/routes/payment.routes');
 
 const isProduction = process.env.NODE_ENV === 'production';
 const productionAllowedOrigins = ['http://localhost:3000', 'http://localhost:3001'];
@@ -190,6 +191,7 @@ app.use('/api/drivers', driverRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/payment-config', paymentRoutes);
 
 // Bull Board UI
 if (serverAdapter) {

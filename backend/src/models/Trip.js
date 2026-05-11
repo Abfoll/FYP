@@ -169,7 +169,71 @@ const tripSchema = new mongoose.Schema({
     averageSpeed: Number,
     maxSpeed: Number,
     fuelConsumed: Number
-  }
+  },
+  lastDestination: {
+    stopId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Route.stop'
+    },
+    stopName: String,
+    coordinates: {
+      lat: Number,
+      lng: Number
+    },
+    arrivedAt: Date,
+    departedAt: Date,
+    studentsBoarded: Number,
+    studentsDropped: Number
+  ,
+    // Optional route estimates computed between bus and a provided destination/parent
+    routeEstimates: {
+      shortest: {
+        distanceMeters: Number,
+        durationSeconds: Number,
+        summary: String,
+        polyline: String
+      },
+      longest: {
+        distanceMeters: Number,
+        durationSeconds: Number,
+        summary: String,
+        polyline: String
+      },
+      all: [{
+        distanceMeters: Number,
+        durationSeconds: Number,
+        summary: String,
+        polyline: String
+      }]
+    }
+  },
+  destinationHistory: [{
+    stopId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Route.stop'
+    },
+    stopName: String,
+    coordinates: {
+      lat: Number,
+      lng: Number
+    },
+    arrivedAt: Date,
+    departedAt: Date,
+    studentsBoarded: [{
+      studentId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Student'
+      },
+      timestamp: Date
+    }],
+    studentsDropped: [{
+      studentId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Student'
+      },
+      timestamp: Date
+    }]
+  }]
 }, {
   timestamps: true
 });

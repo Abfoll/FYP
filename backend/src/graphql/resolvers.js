@@ -12,6 +12,8 @@ const LocationService = require('../services/locationService');
 const NotificationService = require('../services/notificationService');
 const { withFilter } = require('graphql-subscriptions');
 const { PubSub } = require('graphql-subscriptions');
+const { collections } = require('../services/firestore');
+const { createLocalUser, findLocalUserByEmail, findLocalUserByPhone } = require('../services/localUserStore');
 
 const pubsub = new PubSub();
 
@@ -287,8 +289,24 @@ const resolvers = {
 
   Mutation: {
     // Auth mutations
-    register: async (_, { input }) => {
+    register: async (_, { input }, { io }) => {
       const { phone, email } = input;
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+
+      let existingAdminVisibleUser = null;
+      let firestoreAdminVisibleUser = null;
+      try {
+        const snapshot = await collections.users.where('email', '==', normalizedEmail).limit(1).get();
+        if (!snapshot.empty) {
+          firestoreAdminVisibleUser = snapshot.docs[0];
+        }
+      } catch (_error) {
+        existingAdminVisibleUser = findLocalUserByEmail(normalizedEmail);
+      }
+
+      if (!existingAdminVisibleUser && !firestoreAdminVisibleUser) {
+        existingAdminVisibleUser = findLocalUserByEmail(normalizedEmail) || findLocalUserByPhone(phone);
+      }
       
       // Check if user exists
       const existingUser = await User.findOne({
@@ -300,6 +318,46 @@ const resolvers = {
       }
       
       const user = await User.create(input);
+
+      const adminVisiblePayload = {
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        isVerified: user.isVerified,
+        isActive: user.isActive,
+        firebaseUid: user.firebaseUid || null,
+        createdAt: user.createdAt?.toISOString ? user.createdAt.toISOString() : new Date().toISOString(),
+        updatedAt: user.updatedAt?.toISOString ? user.updatedAt.toISOString() : new Date().toISOString()
+      };
+
+      try {
+        if (firestoreAdminVisibleUser && firestoreAdminVisibleUser.ref) {
+          await firestoreAdminVisibleUser.ref.set(adminVisiblePayload, { merge: true });
+        } else {
+          await collections.users.add(adminVisiblePayload);
+        }
+      } catch (_error) {
+        if (!existingAdminVisibleUser) {
+          createLocalUser(adminVisiblePayload);
+        }
+      }
+
+      if (io) {
+        io.emit('parent-registered', {
+          user: {
+            id: String(user._id),
+            fullName: user.fullName,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            isVerified: user.isVerified,
+            isActive: user.isActive,
+            createdAt: user.createdAt,
+            updatedAt: user.updatedAt
+          }
+        });
+      }
       
       // Generate verification code
       const verificationCode = Math.floor(100000 + Math.random() * 900000).toString();

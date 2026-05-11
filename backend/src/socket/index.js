@@ -1,5 +1,9 @@
 const { getBusRoomNames, getPrimaryBusRoom } = require('../utils/busRooms');
 const { getLatestBusLocation } = require('../utils/busLocationCache');
+const Trip = require('../models/Trip');
+const https = require('https');
+
+let _io = null;
 
 const emitToBusRooms = (io, payload, eventName, fallbackEventName) => {
   const rooms = getBusRoomNames(payload);
@@ -14,6 +18,7 @@ const emitToBusRooms = (io, payload, eventName, fallbackEventName) => {
 };
 
 function setupSocket(io) {
+  _io = io;
   io.on('connection', (socket) => {
     socket.on('join-bus-room', (payload = {}) => {
       const rooms = getBusRoomNames(payload);
@@ -86,7 +91,117 @@ function setupSocket(io) {
     });
 
     socket.on('disconnect', () => {});
+
+    // Handle destination events coming from map clients
+    socket.on('destination-reached', async (payload = {}) => {
+      try {
+        // Broadcast the immediate event to bus rooms
+        emitToBusRooms(io, payload, 'destination-reached', 'destination-reached');
+
+        // Try to locate a trip: prefer explicit tripId, otherwise active trip by busId
+        let trip = null;
+        if (payload.tripId) {
+          trip = await Trip.findById(payload.tripId);
+        } else if (payload.busId) {
+          trip = await Trip.findOne({ busId: payload.busId, status: { $in: ['started', 'in_progress'] } }).sort({ createdAt: -1 });
+        }
+
+        const dest = payload.destination || {};
+        const destination = {
+          stopId: dest.stopId || null,
+          stopName: dest.stopName || dest.address || null,
+          coordinates: dest.coordinates || null,
+          arrivedAt: dest.arrivedAt ? new Date(dest.arrivedAt) : new Date()
+        };
+
+        // Optionally compute routes/estimates when parentCoordinates provided
+        let routeEstimates = null;
+        const apiKey = process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_SERVER_API_KEY;
+        const parentCoords = payload.parentCoordinates || payload.parentLocation || dest.parentCoordinates || dest.coordinates;
+
+        // Determine origin using latest cached bus location or provided originCoordinates
+        const latestBusLocation = getLatestBusLocation(payload);
+        let originCoords = null;
+        if (latestBusLocation && latestBusLocation.lat && latestBusLocation.lng) {
+          originCoords = `${latestBusLocation.lat},${latestBusLocation.lng}`;
+        } else if (payload.originCoordinates) {
+          originCoords = `${payload.originCoordinates.lat},${payload.originCoordinates.lng}`;
+        }
+
+        if (apiKey && parentCoords && originCoords) {
+          const destLocation = `${parentCoords.lat},${parentCoords.lng}`;
+          const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${originCoords}&destination=${destLocation}&alternatives=true&key=${apiKey}`;
+
+          const directionsJson = await new Promise((resolve, reject) => {
+            https.get(url, (res) => {
+              let raw = '';
+              res.on('data', (chunk) => raw += chunk);
+              res.on('end', () => {
+                try { resolve(JSON.parse(raw)); } catch (e) { reject(e); }
+              });
+            }).on('error', reject);
+          });
+
+          if (directionsJson && Array.isArray(directionsJson.routes)) {
+            const all = directionsJson.routes.map(r => {
+              const leg = r.legs && r.legs[0];
+              return {
+                distanceMeters: leg?.distance?.value || null,
+                durationSeconds: leg?.duration?.value || null,
+                summary: r.summary || (leg && leg.duration && leg.duration.text) || '',
+                polyline: r.overview_polyline?.points || ''
+              };
+            }).filter(Boolean);
+
+            if (all.length > 0) {
+              let shortest = all[0];
+              let longest = all[0];
+              all.forEach(a => {
+                if ((a.distanceMeters || Infinity) < (shortest.distanceMeters || Infinity)) shortest = a;
+                if ((a.distanceMeters || 0) > (longest.distanceMeters || 0)) longest = a;
+              });
+              routeEstimates = { shortest, longest, all };
+            }
+          }
+        }
+
+        // Persist to DB if we have a trip
+        if (trip) {
+          if (routeEstimates) {
+            destination.routeEstimates = routeEstimates;
+          }
+
+          trip.lastDestination = Object.assign({}, trip.lastDestination || {}, destination);
+          trip.destinationHistory.push({
+            stopId: destination.stopId,
+            stopName: destination.stopName,
+            coordinates: destination.coordinates,
+            arrivedAt: destination.arrivedAt,
+            departedAt: dest.departedAt ? new Date(dest.departedAt) : null,
+            studentsBoarded: (dest.studentsBoarded || []).map(id => ({ studentId: id, timestamp: new Date() })),
+            studentsDropped: (dest.studentsDropped || []).map(id => ({ studentId: id, timestamp: new Date() }))
+          });
+
+          await trip.save();
+
+          // Broadcast authoritative trip update to rooms
+          emitToBusRooms(io, {
+            tripId: trip._id,
+            lastDestination: trip.lastDestination
+          }, 'trip-update', 'trip-update');
+        } else {
+          // No trip found; still broadcast computed estimates for UI usage
+          emitToBusRooms(io, {
+            ...payload,
+            computedRouteEstimates: routeEstimates || null
+          }, 'trip-update', 'trip-update');
+        }
+      } catch (err) {
+        console.error('Error handling destination-reached socket:', err);
+      }
+    });
   });
 }
 
 module.exports = setupSocket;
+module.exports.getIO = () => _io;

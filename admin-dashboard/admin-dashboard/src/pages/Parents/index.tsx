@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   CircularProgress,
@@ -26,6 +26,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSocket } from '../../hooks';
 import { managedParents, managedRoutes } from '../../data/operations';
 import { api } from '../../services/api';
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions
+} from '@mui/material';
 
 interface AdminAccount {
   _id: string;
@@ -50,9 +56,13 @@ interface CommunicationLog {
   sentAt: string;
 }
 
+interface ParentRegisteredEvent {
+  user: AdminAccount;
+}
+
 export const Parents: React.FC = () => {
   const navigate = useNavigate();
-  const { emit } = useSocket();
+  const { emit, socket } = useSocket();
   const queryClient = useQueryClient();
 
   const [audience, setAudience] = useState<string>('all');
@@ -61,12 +71,68 @@ export const Parents: React.FC = () => {
 
   const routeMap = useMemo(() => new Map(managedRoutes.map((route) => [route.id, route.name])), []);
 
+  useEffect(() => {
+    const handleParentRegistered = (event: ParentRegisteredEvent) => {
+      if (!event?.user || event.user.role !== 'parent') {
+        return;
+      }
+
+      queryClient.setQueryData<AdminAccount[]>(['admin-users', 'parent'], (current = []) => {
+        const nextUsers = current.filter((user) => user._id !== event.user._id);
+        return [event.user, ...nextUsers];
+      });
+
+      queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+    };
+
+    socket.on('parent-registered', handleParentRegistered as any);
+
+    return () => {
+      socket.off('parent-registered', handleParentRegistered as any);
+    };
+  }, [queryClient, socket]);
+
   const { data: parentUsersData, isLoading: parentUsersLoading } = useQuery({
     queryKey: ['admin-users', 'parent'],
     queryFn: async () => {
       const response = await api.get<UsersResponse>('/admin/users', { params: { role: 'parent' } });
       return response.data.users;
     }
+  });
+
+  const [openCreate, setOpenCreate] = useState(false);
+  const [editingUser, setEditingUser] = useState<AdminAccount | null>(null);
+  const [formState, setFormState] = useState({ fullName: '', email: '', phone: '', password: '' });
+
+  const createParentMutation = useMutation({
+    mutationFn: async (data: any) => api.post('/admin/users', data),
+    onSuccess: () => {
+      toast.success('Parent account created');
+      queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+      setOpenCreate(false);
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || 'Failed to create parent');
+    }
+  });
+
+  const updateParentMutation = useMutation({
+    mutationFn: async ({ id, data }: any) => api.put(`/admin/users/${id}`, data),
+    onSuccess: () => {
+      toast.success('Parent account updated');
+      queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+      setEditingUser(null);
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.message || 'Failed to update parent')
+  });
+
+  const deleteParentMutation = useMutation({
+    mutationFn: async (id: string) => api.delete(`/admin/users/${id}`),
+    onSuccess: () => {
+      toast.success('Parent account deleted');
+      queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.message || 'Failed to delete parent')
   });
 
   const approveParentMutation = useMutation({
@@ -87,15 +153,41 @@ export const Parents: React.FC = () => {
     [parentUsersData]
   );
 
+  const registeredParents = useMemo(() => {
+    if (parentUsersData && parentUsersData.length > 0) {
+      return parentUsersData.map((user) => ({
+        id: user._id,
+        name: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        isVerified: user.isVerified,
+        children: 0,
+        routeId: '',
+        preferredChannel: 'App',
+        feeStatus: 'registered'
+      }));
+    }
+
+    return managedParents.map((parent) => ({
+      id: parent.id,
+      name: parent.name,
+      email: '',
+      phone: '',
+      isVerified: true,
+      children: parent.children,
+      routeId: parent.routeId,
+      preferredChannel: parent.preferredChannel,
+      feeStatus: parent.feeStatus
+    }));
+  }, [parentUsersData]);
+
   const filteredParents = useMemo(() => {
     if (audience === 'all') {
-      return managedParents;
+      return registeredParents;
     }
-    if (audience === 'due') {
-      return managedParents.filter((parent) => parent.feeStatus !== 'paid');
-    }
-    return managedParents.filter((parent) => parent.routeId === audience);
-  }, [audience]);
+
+    return registeredParents;
+  }, [audience, registeredParents]);
 
   const sendCommunication = () => {
     if (!message.trim()) {
@@ -119,7 +211,7 @@ export const Parents: React.FC = () => {
       ...prev
     ].slice(0, 5));
 
-    toast.success(`Communication sent to ${filteredParents.length} parent app account(s).`);
+    toast.success(`Communication sent to ${filteredParents.length} registered parent account(s).`);
   };
 
   return (
@@ -129,9 +221,14 @@ export const Parents: React.FC = () => {
           <Typography variant="h4" fontWeight={700}>Parent communication</Typography>
           <Typography color="text.secondary">Send reminders and route updates directly to the parent side app.</Typography>
         </Box>
-        <Button variant="contained" startIcon={<PaymentsIcon />} onClick={() => navigate('/payments')}>
-          Open payment management
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button variant="contained" startIcon={<PaymentsIcon />} onClick={() => navigate('/payments')}>
+            Open payment management
+          </Button>
+          <Button variant="outlined" onClick={() => setOpenCreate(true)}>
+            Add Parent
+          </Button>
+        </Stack>
       </Stack>
 
       <Grid container spacing={3} mb={3}>
@@ -189,7 +286,7 @@ export const Parents: React.FC = () => {
                         <Box>
                           <Typography fontWeight={700}>{parent.name}</Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {parent.children} children • {routeMap.get(parent.routeId)}
+                            {parent.email || 'Registered parent account'}
                           </Typography>
                         </Box>
                         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
@@ -199,6 +296,10 @@ export const Parents: React.FC = () => {
                             size="small"
                             color={parent.feeStatus === 'paid' ? 'success' : parent.feeStatus === 'due' ? 'warning' : 'error'}
                           />
+                          <Button size="small" onClick={() => { setOpenCreate(true); setFormState({ fullName: parent.name, email: '', phone: '', password: '' }); }}>
+                            Edit
+                          </Button>
+                          <Button size="small" color="error" onClick={() => deleteParentMutation.mutate(parent.id)}>Delete</Button>
                         </Stack>
                       </Stack>
                     </CardContent>
@@ -236,7 +337,38 @@ export const Parents: React.FC = () => {
                         </Button>
                       </CardContent>
                     </Card>
+
+                  
                   ))}
+
+                  {/* Create / Edit Parent Dialog */}
+                  <Dialog open={openCreate || Boolean(editingUser)} onClose={() => { setOpenCreate(false); setEditingUser(null); }} maxWidth="sm" fullWidth>
+                    <DialogTitle>{editingUser ? 'Edit Parent' : 'Add Parent'}</DialogTitle>
+                    <DialogContent>
+                      <Stack spacing={2} mt={1}>
+                        <TextField label="Full name" value={formState.fullName} onChange={(e) => setFormState((s) => ({ ...s, fullName: e.target.value }))} fullWidth />
+                        <TextField label="Email" value={formState.email} onChange={(e) => setFormState((s) => ({ ...s, email: e.target.value }))} fullWidth />
+                        <TextField label="Phone" value={formState.phone} onChange={(e) => setFormState((s) => ({ ...s, phone: e.target.value }))} fullWidth />
+                        {!editingUser && <TextField label="Password" type="password" value={formState.password} onChange={(e) => setFormState((s) => ({ ...s, password: e.target.value }))} fullWidth />}
+                      </Stack>
+                    </DialogContent>
+                    <DialogActions>
+                      <Button onClick={() => { setOpenCreate(false); setEditingUser(null); }}>Cancel</Button>
+                      <Button
+                        variant="contained"
+                        disabled={createParentMutation.isPending || updateParentMutation.isPending}
+                        onClick={() => {
+                          if (editingUser) {
+                            updateParentMutation.mutate({ id: editingUser._id, data: { fullName: formState.fullName, email: formState.email, phone: formState.phone } });
+                          } else {
+                            createParentMutation.mutate({ fullName: formState.fullName, email: formState.email, phone: formState.phone, password: formState.password });
+                          }
+                        }}
+                      >
+                        {editingUser ? 'Save' : 'Create'}
+                      </Button>
+                    </DialogActions>
+                  </Dialog>
                 </Stack>
               )}
             </CardContent>

@@ -1,6 +1,6 @@
-import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { CssBaseline, Typography } from '@mui/material';
+import React, { useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { CssBaseline, Typography, Box, CircularProgress } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastContainer } from 'react-toastify';
 import { DashboardLayout } from './components/Layout/DashboardLayout';
@@ -26,8 +26,23 @@ const PlaceholderPage: React.FC<{ title: string }> = ({ title }) => (
 );
 
 const ProtectedLayout: React.FC = () => {
-  if (!isAdminAuthenticated()) {
-    return <Navigate to="/login" />;
+  const navigate = useNavigate();
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    // Check authentication after component mounts to avoid synchronous navigation
+    if (!isAdminAuthenticated()) {
+      navigate('/login', { replace: true });
+    }
+    setIsLoading(false);
+  }, [navigate]);
+
+  if (isLoading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh">
+        <CircularProgress />
+      </Box>
+    );
   }
 
   return <DashboardLayout />;
@@ -53,10 +68,7 @@ function App() {
             <Route path="profile" element={<PlaceholderPage title="Profile" />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Route>
-          <Route
-            path="/login"
-            element={isAdminAuthenticated() ? <Navigate to="/" /> : <Login />}
-          />
+          <Route path="/login" element={<Login />} />
         </Routes>
         <ToastContainer position="top-right" autoClose={3000} />
       </BrowserRouter>

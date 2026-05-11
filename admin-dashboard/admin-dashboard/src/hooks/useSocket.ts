@@ -26,8 +26,9 @@ export const useSocket = () => {
     on: <T = unknown>(event: string, listener: Listener<T>) => {
       socket.on(event, listener as Listener);
     },
-    off: (event: string) => {
-      socket.off(event);
+    off: (event: string, listener?: Listener) => {
+      // allow removing specific listener or all listeners for an event
+      socket.off(event, listener as any);
     },
     emit: <T = unknown>(event: string, payload?: T) => {
       socket.emit(event, payload);

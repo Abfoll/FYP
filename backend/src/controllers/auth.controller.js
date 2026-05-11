@@ -7,6 +7,11 @@ const {
   validateDemoCredentials,
   createDemoToken
 } = require('../config/demoUsers');
+const {
+  isFirestoreUnavailableError,
+  findLocalUserByEmail,
+  updateLocalUser
+} = require('../services/localUserStore');
 
 const sanitizeUser = (userDoc) => {
   const user = userDoc && userDoc.toJSON ? userDoc.toJSON() : { ...userDoc };
@@ -18,13 +23,21 @@ const sanitizeUser = (userDoc) => {
 };
 
 const loadUserByEmail = async (email) => {
-  const snapshot = await collections.users.where('email', '==', email).limit(1).get();
+  try {
+    const snapshot = await collections.users.where('email', '==', email).limit(1).get();
 
-  if (snapshot.empty) {
-    return null;
+    if (snapshot.empty) {
+      return null;
+    }
+
+    return snapshot.docs[0];
+  } catch (err) {
+    if (!isFirestoreUnavailableError(err)) {
+      throw err;
+    }
+
+    return findLocalUserByEmail(email);
   }
-
-  return snapshot.docs[0];
 };
 
 exports.firebaseLogin = async (req, res, next) => {
@@ -53,7 +66,7 @@ exports.firebaseLogin = async (req, res, next) => {
       return next(new ErrorResponse('Account not found. Please ask admin to register your account first.', 403));
     }
 
-    const user = serializeDoc(userDoc);
+    const user = userDoc && userDoc.ref ? serializeDoc(userDoc) : userDoc;
 
     if (user.firebaseUid && user.firebaseUid !== decoded.uid) {
       return next(new ErrorResponse('This email is linked to a different Firebase account', 403));
@@ -82,9 +95,13 @@ exports.firebaseLogin = async (req, res, next) => {
       loginHistory
     };
 
-    await userDoc.ref.set(updatePayload, { merge: true });
-
-    const refreshedUser = serializeDoc(await userDoc.ref.get());
+    let refreshedUser;
+    if (userDoc && userDoc.ref) {
+      await userDoc.ref.set(updatePayload, { merge: true });
+      refreshedUser = serializeDoc(await userDoc.ref.get());
+    } else {
+      refreshedUser = updateLocalUser(user.id || user._id, updatePayload);
+    }
 
     res.status(200).json({
       success: true,
@@ -120,6 +137,20 @@ exports.demoLogin = async (req, res, next) => {
     }
 
     const user = sanitizeDemoUser(matchedUser);
+
+    // Ensure demo user exists in local store for persistence
+    const { findLocalUserByEmail, createLocalUser, updateLocalUser } = require('../services/localUserStore');
+    const existingLocal = findLocalUserByEmail(user.email);
+    if (!existingLocal) {
+      createLocalUser({
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+        isVerified: true,
+        isActive: true
+      });
+    }
 
     res.status(200).json({
       success: true,

@@ -557,6 +557,7 @@ export const Buses: React.FC = () => {
                   icon: <DirectionsBus />
                 }
               ]}
+              sourceContext={{ busId: selectedBusLocation?.id, busNumber: selectedBusLocation?.busNumber }}
             />
           </Box>
         </DialogContent>

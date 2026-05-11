@@ -9,6 +9,11 @@ const {
   sanitizeDemoUser,
   parseDemoToken
 } = require('../config/demoUsers');
+const {
+  isFirestoreUnavailableError,
+  findLocalUserByFirebaseUid,
+  createLocalUser
+} = require('../services/localUserStore');
 
 const getBearerToken = (req) => {
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
@@ -20,13 +25,45 @@ const getBearerToken = (req) => {
 
 const loadCurrentUser = async (decoded) => {
   const firebaseUid = decoded.uid;
-  const snapshot = await collections.users.where('firebaseUid', '==', firebaseUid).limit(1).get();
+  const email = decoded.email || '';
+  
+  try {
+    const snapshot = await collections.users.where('firebaseUid', '==', firebaseUid).limit(1).get();
 
-  if (snapshot.empty) {
+    if (snapshot.empty) {
+      return null;
+    }
+
+    return serializeDoc(snapshot.docs[0]);
+  } catch (err) {
+    if (!isFirestoreUnavailableError(err)) {
+      throw err;
+    }
+
+    logger.warn('Firestore unavailable, checking local user store for firebaseUid:', firebaseUid);
+    const localUser = findLocalUserByFirebaseUid(firebaseUid);
+    if (localUser) {
+      return localUser;
+    }
+
+    // Fallback: If user has a demo admin email, create them as admin in local store
+    if (email && demoLoginEnabled()) {
+      const demoUser = findDemoUserByEmail(email);
+      if (demoUser && demoUser.role === 'admin') {
+        logger.info('Creating bootstrap admin user in local store:', email);
+        return createLocalUser({
+          fullName: demoUser.fullName,
+          email: demoUser.email,
+          role: 'admin',
+          firebaseUid,
+          isVerified: true,
+          isActive: true
+        });
+      }
+    }
+
     return null;
   }
-
-  return serializeDoc(snapshot.docs[0]);
 };
 
 // Protect routes - verify Firebase ID token
@@ -91,10 +128,12 @@ exports.protect = async (req, res, next) => {
 exports.authorize = (...roles) => {
   return (req, res, next) => {
     if (!req.user) {
+      logger.warn('Authorization failed: No user in request');
       return next(new ErrorResponse('Not authorized', 401));
     }
 
     if (!roles.includes(req.user.role)) {
+      logger.warn(`Authorization failed: User role "${req.user.role}" not in allowed roles [${roles.join(', ')}]. Email: ${req.user.email}`);
       return next(new ErrorResponse(`Role ${req.user.role} not authorized to access this route`, 403));
     }
 
