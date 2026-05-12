@@ -153,6 +153,24 @@ exports.createUser = async (req, res, next) => {
 
     console.log('User creation successful, sending response...');
 
+    // Ensure parent account is synced to Firebase if it was created in local store
+    if (!usedFirestore && role === 'parent') {
+      try {
+        console.log('Syncing parent account to Firebase Firestore...');
+        const syncResults = await syncLocalUserToFirebase(created);
+        if (syncResults.success) {
+          console.log('Parent account successfully synced to Firebase:', syncResults.firestoreId);
+          created.id = syncResults.firestoreId || created.id;
+        } else {
+          console.warn('Background sync to Firebase scheduled for parent:', created.id);
+        }
+      } catch (syncErr) {
+        console.warn('Could not sync parent to Firebase immediately:', syncErr && syncErr.message);
+        // Schedule background sync
+        scheduleFirebaseSync(created, 'parent');
+      }
+    }
+
     // Generate a password reset link and send invite email (if Firebase created) - optional if Redis unavailable
     try {
       console.log('Attempting to send invitation email...');
@@ -266,6 +284,140 @@ exports.createUser = async (req, res, next) => {
     console.error('Error code:', error?.code);
     console.error('Error stack:', error?.stack);
     next(error);
+  }
+};
+
+// Controller to sync local parents to Firebase Firestore (admin endpoint)
+exports.syncParentsToFirebase = async (req, res, next) => {
+  try {
+    console.log('=== SYNC PARENTS TO FIREBASE ===');
+    
+    // Get all local users
+    const localUsers = listLocalUsers();
+    const parentsToSync = localUsers.filter((user) => user.role === 'parent');
+
+    if (parentsToSync.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: 'No local parents to sync',
+        synced: 0,
+        total: 0
+      });
+    }
+
+    console.log(`Found ${parentsToSync.length} local parents to sync to Firebase`);
+
+    let successCount = 0;
+    let failCount = 0;
+    const syncResults = [];
+
+    // Sync each parent to Firebase
+    for (const parent of parentsToSync) {
+      try {
+        const payload = {
+          fullName: parent.fullName,
+          email: parent.email,
+          phone: parent.phone,
+          role: 'parent',
+          isVerified: parent.isVerified !== undefined ? parent.isVerified : true,
+          isActive: parent.isActive !== undefined ? parent.isActive : true,
+          firebaseUid: parent.firebaseUid || null,
+          createdAt: parent.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+
+        // Check if parent already exists in Firebase
+        let existingDoc = null;
+        try {
+          const existingQuery = await collections.users
+            .where('email', '==', parent.email)
+            .limit(1)
+            .get();
+          
+          if (!existingQuery.empty) {
+            existingDoc = existingQuery.docs[0];
+            console.log(`Parent ${parent.email} already exists in Firebase, updating...`);
+            await existingDoc.ref.set(payload, { merge: true });
+            successCount++;
+            syncResults.push({ email: parent.email, status: 'updated' });
+            continue;
+          }
+        } catch (checkErr) {
+          console.warn(`Could not check if ${parent.email} exists:`, checkErr && checkErr.message);
+        }
+
+        // Create new parent in Firebase
+        const newRef = await collections.users.add(payload);
+        console.log(`Parent ${parent.email} synced to Firebase with ID: ${newRef.id}`);
+        successCount++;
+        syncResults.push({ email: parent.email, status: 'created', firestoreId: newRef.id });
+      } catch (err) {
+        console.error(`Failed to sync parent ${parent.email}:`, err && err.message);
+        failCount++;
+        syncResults.push({ email: parent.email, status: 'failed', error: err && err.message });
+      }
+    }
+
+    console.log(`=== SYNC COMPLETE: ${successCount} succeeded, ${failCount} failed ===`);
+
+    res.status(200).json({
+      success: true,
+      message: `Synced ${successCount} parents to Firebase${failCount > 0 ? `, ${failCount} failed` : ''}`,
+      synced: successCount,
+      failed: failCount,
+      total: parentsToSync.length,
+      details: syncResults
+    });
+  } catch (error) {
+    console.error('=== SYNC PARENTS TO FIREBASE ERROR ===');
+    console.error('Error message:', error?.message);
+    next(error);
+  }
+};
+
+// Helper function to sync local user to Firebase Firestore
+const syncLocalUserToFirebase = async (userData) => {
+  try {
+    if (!userData || !userData.email) {
+      throw new Error('Invalid user data for Firebase sync');
+    }
+
+    const payload = {
+      fullName: userData.fullName,
+      email: userData.email,
+      phone: userData.phone,
+      role: userData.role || 'parent',
+      isVerified: userData.isVerified !== undefined ? userData.isVerified : true,
+      isActive: userData.isActive !== undefined ? userData.isActive : true,
+      firebaseUid: userData.firebaseUid || null,
+      createdAt: userData.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const firestoreRef = await collections.users.add(payload);
+    console.log('User synced to Firebase with ID:', firestoreRef.id);
+    return { success: true, firestoreId: firestoreRef.id };
+  } catch (err) {
+    console.error('Failed to sync user to Firebase:', err && err.message);
+    return { success: false, error: err && err.message };
+  }
+};
+
+// Helper function to schedule background Firebase sync
+const scheduleFirebaseSync = (userData, role = 'parent') => {
+  try {
+    const Queue = require('bull');
+    const syncQueue = new Queue('firebase-sync', {
+      redis: {
+        host: process.env.REDIS_HOST || 'localhost',
+        port: process.env.REDIS_PORT || 6379
+      }
+    });
+
+    syncQueue.add('sync-user', { userData, role }, { delay: 5000, attempts: 3 });
+    console.log('Firebase sync job scheduled for user:', userData.id);
+  } catch (err) {
+    console.warn('Could not schedule Firebase sync job:', err && err.message);
   }
 };
 

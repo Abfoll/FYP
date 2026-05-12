@@ -6,9 +6,9 @@ const serviceAccountPath =
   process.env.FIREBASE_SERVICE_ACCOUNT_PATH || process.env.GOOGLE_APPLICATION_CREDENTIALS;
 
 const hasServiceAccountConfig =
-  process.env.FIREBASE_PROJECT_ID &&
-  process.env.FIREBASE_PRIVATE_KEY &&
-  process.env.FIREBASE_CLIENT_EMAIL;
+  Boolean(String(process.env.FIREBASE_PROJECT_ID || '').trim()) &&
+  Boolean(String(process.env.FIREBASE_PRIVATE_KEY || '').trim()) &&
+  Boolean(String(process.env.FIREBASE_CLIENT_EMAIL || '').trim());
 
 const firebaseProjectId = process.env.FIREBASE_PROJECT_ID || undefined;
 const firebaseDatabaseURL =
@@ -37,16 +37,7 @@ const loadServiceAccountFromPath = () => {
 };
 
 if (!admin.apps.length) {
-  if (hasServiceAccountConfig) {
-    admin.initializeApp({
-      credential: admin.credential.cert({
-        projectId: process.env.FIREBASE_PROJECT_ID,
-        privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
-        clientEmail: process.env.FIREBASE_CLIENT_EMAIL
-      }),
-      databaseURL: firebaseDatabaseURL
-    });
-  } else if (serviceAccountPath) {
+  if (serviceAccountPath) {
     const serviceAccount = loadServiceAccountFromPath();
 
     if (serviceAccount) {
@@ -57,6 +48,15 @@ if (!admin.apps.length) {
     } else {
       admin.initializeApp({ projectId: firebaseProjectId, databaseURL: firebaseDatabaseURL });
     }
+  } else if (hasServiceAccountConfig) {
+    admin.initializeApp({
+      credential: admin.credential.cert({
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+        clientEmail: process.env.FIREBASE_CLIENT_EMAIL
+      }),
+      databaseURL: firebaseDatabaseURL
+    });
   } else {
     admin.initializeApp({ projectId: firebaseProjectId, databaseURL: firebaseDatabaseURL });
   }

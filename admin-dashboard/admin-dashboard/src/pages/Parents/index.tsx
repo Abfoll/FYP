@@ -19,7 +19,8 @@ import {
   People as PeopleIcon,
   AccountBalanceWallet as WalletIcon,
   Payments as PaymentsIcon,
-  Send as SendIcon
+  Send as SendIcon,
+  Cloud as CloudIcon
 } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -68,6 +69,7 @@ export const Parents: React.FC = () => {
   const [audience, setAudience] = useState<string>('all');
   const [message, setMessage] = useState('Reminder: Please open the parent app to review your child\'s trip and pending fees.');
   const [logs, setLogs] = useState<CommunicationLog[]>([]);
+  const [formErrors, setFormErrors] = useState<{ [key: string]: string }>({});
 
   const routeMap = useMemo(() => new Map(managedRoutes.map((route) => [route.id, route.name])), []);
 
@@ -109,6 +111,7 @@ export const Parents: React.FC = () => {
     onSuccess: () => {
       toast.success('Parent account created');
       queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+      setFormState({ fullName: '', email: '', phone: '', password: '' });
       setOpenCreate(false);
     },
     onError: (err: any) => {
@@ -121,6 +124,7 @@ export const Parents: React.FC = () => {
     onSuccess: () => {
       toast.success('Parent account updated');
       queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+      setFormState({ fullName: '', email: '', phone: '', password: '' });
       setEditingUser(null);
     },
     onError: (err: any) => toast.error(err?.response?.data?.message || 'Failed to update parent')
@@ -145,6 +149,22 @@ export const Parents: React.FC = () => {
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message || 'Unable to approve parent account.');
+    }
+  });
+
+  const syncParentsToFirebaseMutation = useMutation({
+    mutationFn: async () => {
+      const response = await api.post('/admin/sync/parents-to-firebase', {});
+      return response.data;
+    },
+    onSuccess: (data: any) => {
+      toast.success(
+        `Firebase sync complete: ${data?.synced} synced${data?.failed ? `, ${data?.failed} failed` : ''}`
+      );
+      queryClient.invalidateQueries({ queryKey: ['admin-users', 'parent'] });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message || 'Failed to sync parents to Firebase');
     }
   });
 
@@ -214,6 +234,50 @@ export const Parents: React.FC = () => {
     toast.success(`Communication sent to ${filteredParents.length} registered parent account(s).`);
   };
 
+  // Validation helpers
+  const validateEmail = (email: string): boolean => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+  };
+
+  const validatePhone = (phone: string): boolean => {
+    const phoneRegex = /^([+]?251|0)?9\d{8}$/;
+    return phoneRegex.test(phone.replace(/\s+/g, ''));
+  };
+
+  const validateForm = (): boolean => {
+    const errors: { [key: string]: string } = {};
+
+    if (!formState.fullName?.trim()) {
+      errors.fullName = 'Full name is required';
+    } else if (formState.fullName.trim().length < 3) {
+      errors.fullName = 'Full name must be at least 3 characters';
+    }
+
+    if (!formState.email?.trim()) {
+      errors.email = 'Email is required';
+    } else if (!validateEmail(formState.email)) {
+      errors.email = 'Invalid email address';
+    }
+
+    if (!formState.phone?.trim()) {
+      errors.phone = 'Phone number is required';
+    } else if (!validatePhone(formState.phone)) {
+      errors.phone = 'Invalid phone number. Use format: 09xxxxxxxx or +251xxxxxxxxx';
+    }
+
+    if (!editingUser) {
+      if (!formState.password?.trim()) {
+        errors.password = 'Password is required';
+      } else if (formState.password.length < 8) {
+        errors.password = 'Password must be at least 8 characters';
+      }
+    }
+
+    setFormErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
   return (
     <Box>
       <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between" spacing={2} mb={3}>
@@ -225,7 +289,15 @@ export const Parents: React.FC = () => {
           <Button variant="contained" startIcon={<PaymentsIcon />} onClick={() => navigate('/payments')}>
             Open payment management
           </Button>
-          <Button variant="outlined" onClick={() => setOpenCreate(true)}>
+          <Button 
+            variant="outlined" 
+            startIcon={<CloudIcon />}
+            onClick={() => syncParentsToFirebaseMutation.mutate()}
+            disabled={syncParentsToFirebaseMutation.isPending}
+          >
+            Sync to Firebase
+          </Button>
+          <Button variant="outlined" onClick={() => { setOpenCreate(true); setFormState({ fullName: '', email: '', phone: '', password: '' }); }}>
             Add Parent
           </Button>
         </Stack>
@@ -342,22 +414,68 @@ export const Parents: React.FC = () => {
                   ))}
 
                   {/* Create / Edit Parent Dialog */}
-                  <Dialog open={openCreate || Boolean(editingUser)} onClose={() => { setOpenCreate(false); setEditingUser(null); }} maxWidth="sm" fullWidth>
+                  <Dialog open={openCreate || Boolean(editingUser)} onClose={() => { setOpenCreate(false); setEditingUser(null); setFormState({ fullName: '', email: '', phone: '', password: '' }); setFormErrors({}); }} maxWidth="sm" fullWidth>
                     <DialogTitle>{editingUser ? 'Edit Parent' : 'Add Parent'}</DialogTitle>
                     <DialogContent>
                       <Stack spacing={2} mt={1}>
-                        <TextField label="Full name" value={formState.fullName} onChange={(e) => setFormState((s) => ({ ...s, fullName: e.target.value }))} fullWidth />
-                        <TextField label="Email" value={formState.email} onChange={(e) => setFormState((s) => ({ ...s, email: e.target.value }))} fullWidth />
-                        <TextField label="Phone" value={formState.phone} onChange={(e) => setFormState((s) => ({ ...s, phone: e.target.value }))} fullWidth />
-                        {!editingUser && <TextField label="Password" type="password" value={formState.password} onChange={(e) => setFormState((s) => ({ ...s, password: e.target.value }))} fullWidth />}
+                        <TextField 
+                          label="Full name" 
+                          value={formState.fullName} 
+                          onChange={(e) => {
+                            setFormState((s) => ({ ...s, fullName: e.target.value }));
+                            if (formErrors.fullName) setFormErrors((e) => ({ ...e, fullName: '' }));
+                          }} 
+                          fullWidth 
+                          error={!!formErrors.fullName}
+                          helperText={formErrors.fullName}
+                        />
+                        <TextField 
+                          label="Email" 
+                          value={formState.email} 
+                          onChange={(e) => {
+                            setFormState((s) => ({ ...s, email: e.target.value }));
+                            if (formErrors.email) setFormErrors((e) => ({ ...e, email: '' }));
+                          }} 
+                          fullWidth 
+                          error={!!formErrors.email}
+                          helperText={formErrors.email}
+                        />
+                        <TextField 
+                          label="Phone" 
+                          value={formState.phone} 
+                          onChange={(e) => {
+                            setFormState((s) => ({ ...s, phone: e.target.value }));
+                            if (formErrors.phone) setFormErrors((e) => ({ ...e, phone: '' }));
+                          }} 
+                          fullWidth 
+                          placeholder="09xxxxxxxx or +251xxxxxxxxx"
+                          error={!!formErrors.phone}
+                          helperText={formErrors.phone}
+                        />
+                        {!editingUser && <TextField 
+                          label="Password" 
+                          type="password" 
+                          value={formState.password} 
+                          onChange={(e) => {
+                            setFormState((s) => ({ ...s, password: e.target.value }));
+                            if (formErrors.password) setFormErrors((e) => ({ ...e, password: '' }));
+                          }} 
+                          fullWidth 
+                          error={!!formErrors.password}
+                          helperText={formErrors.password}
+                        />}
                       </Stack>
                     </DialogContent>
                     <DialogActions>
-                      <Button onClick={() => { setOpenCreate(false); setEditingUser(null); }}>Cancel</Button>
+                      <Button onClick={() => { setOpenCreate(false); setEditingUser(null); setFormState({ fullName: '', email: '', phone: '', password: '' }); setFormErrors({}); }}>Cancel</Button>
                       <Button
                         variant="contained"
                         disabled={createParentMutation.isPending || updateParentMutation.isPending}
                         onClick={() => {
+                          if (!validateForm()) {
+                            return;
+                          }
+                          
                           if (editingUser) {
                             updateParentMutation.mutate({ id: editingUser._id, data: { fullName: formState.fullName, email: formState.email, phone: formState.phone } });
                           } else {

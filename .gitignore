@@ -3,5 +3,7 @@ frontend/.env
 backend/node_modules/
 frontend/.expo/
 backend/.env
+backend/service-account.json
+backend/*service-account*.json
 admin-dashboard/admin-dashboard/node_modules/
 admin-dashboard/admin-dashboard/.env

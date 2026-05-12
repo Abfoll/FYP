@@ -6,7 +6,8 @@ const {
   listUsers,
   updateUserApproval,
   getDashboardStats,
-  getDashboardCharts
+  getDashboardCharts,
+  syncParentsToFirebase
 } = require('../controllers/admin.controller');
 const { createUser, updateUser, deleteUser } = require('../controllers/admin.controller');
 
@@ -134,6 +135,7 @@ router.post('/users', protect, authorize('admin'), createUser);
 router.put('/users/:id', protect, authorize('admin'), updateUser);
 router.delete('/users/:id', protect, authorize('admin'), deleteUser);
 router.patch('/users/:id/approval', protect, authorize('admin'), updateUserApproval);
+router.post('/sync/parents-to-firebase', protect, authorize('admin'), syncParentsToFirebase);
 router.get('/dashboard/stats', protect, authorize('admin'), getDashboardStats);
 router.get('/dashboard/charts', protect, authorize('admin'), getDashboardCharts);
 

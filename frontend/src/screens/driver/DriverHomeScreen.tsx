@@ -16,6 +16,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import { Card, Button, Avatar, Badge, ActivityIndicator, Switch } from 'react-native-paper';
 import * as Location from 'expo-location';
+import MapView, { Marker } from 'react-native-maps';
 import { COLORS } from '../../config';
 import { AppDispatch, RootState } from '../../store/store';
 import { useSocket } from '../../hooks/useSocket';
@@ -26,6 +27,16 @@ import api from '../../services/api';
 import { startDriverTrip, syncDriverStats } from '../../store/slices/driverSlice';
 import { logout } from '../../store/slices/authSlice';
 
+type DriverLiveLocation = {
+  lat: number;
+  lng: number;
+  speed: number;
+  heading: number | null;
+  accuracy: number | null;
+  timestamp: Date;
+  source: 'esp' | 'device';
+};
+
 const DriverHomeScreen = () => {
   const navigation = useNavigation<any>();
   const dispatch = useDispatch<AppDispatch>();
@@ -34,9 +45,10 @@ const DriverHomeScreen = () => {
   const { currentTrip, busInfo, stats } = useSelector((state: RootState) => state.driver);
   const [isOnline, setIsOnline] = useState(false);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
-  const [location, setLocation] = useState(null);
+  const [location, setLocation] = useState<DriverLiveLocation | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
+  const startingTripRef = useRef(false);
 
   const { socket, emit, on, off } = useSocket();
 
@@ -116,9 +128,6 @@ const DriverHomeScreen = () => {
       },
       (position) => {
         handleLocationUpdate(position);
-        if (!currentTrip && busInfo?.assignedRoute && (position.coords.speed ?? 0) > 0.5) {
-          startTripAutomatically();
-        }
       }
     );
   };
@@ -150,11 +159,16 @@ const DriverHomeScreen = () => {
     setLocation({
       lat: latitude,
       lng: longitude,
-      speed: data?.speed ?? 0,
-      heading: data?.heading ?? null,
-      accuracy: data?.accuracy ?? null,
-      timestamp: data?.timestamp ? new Date(data.timestamp) : new Date()
+      speed: Number(data?.speed) || 0,
+      heading: typeof data?.heading === 'number' ? data.heading : null,
+      accuracy: typeof data?.accuracy === 'number' ? data.accuracy : null,
+      timestamp: data?.timestamp ? new Date(data.timestamp) : new Date(),
+      source: 'esp'
     });
+
+    if (!currentTrip && busInfo?.assignedRoute) {
+      void handleStartTrip({ silent: true });
+    }
   };
 
   const handleLocationUpdate = (locationData: Location.LocationObject) => {
@@ -166,7 +180,8 @@ const DriverHomeScreen = () => {
       speed: speed * 3.6, // Convert m/s to km/h
       heading,
       accuracy,
-      timestamp: new Date()
+      timestamp: new Date(),
+      source: 'device'
     });
 
     // Send location to server if tracking enabled and online
@@ -198,20 +213,13 @@ const DriverHomeScreen = () => {
     }
   };
 
-  const startTripAutomatically = () => {
-    if (!currentTrip && busInfo?.assignedRoute) {
-      Alert.alert(
-        t('startTrip'),
-        t('startTripConfirmation'),
-        [
-          { text: t('later'), style: 'cancel' },
-          { text: t('start'), onPress: () => handleStartTrip() }
-        ]
-      );
+  const handleStartTrip = async ({ silent = false }: { silent?: boolean } = {}) => {
+    if (!busInfo?.assignedRoute || !busInfo?.id || currentTrip || startingTripRef.current) {
+      return;
     }
-  };
 
-  const handleStartTrip = async () => {
+    startingTripRef.current = true;
+
     try {
       const response = await api.post('/trips/start', {
         routeId: busInfo.assignedRoute,
@@ -224,6 +232,10 @@ const DriverHomeScreen = () => {
         navigation.navigate('Trip', { trip: response.data });
       }
     } catch (error) {
+      if (!silent) {
+        Alert.alert(t('error'), t('tripStartError'));
+      }
+
       // Fall back to local trip generation when backend trip endpoint is unavailable.
       const localTrip = {
         id: `trip-local-${Date.now()}`,
@@ -248,6 +260,8 @@ const DriverHomeScreen = () => {
       dispatch(startDriverTrip({ trip: localTrip, routeId: busInfo?.assignedRoute }));
       setTrackingEnabled(true);
       navigation.navigate('Trip', { trip: localTrip });
+    } finally {
+      startingTripRef.current = false;
     }
   };
 
@@ -447,19 +461,6 @@ const DriverHomeScreen = () => {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
-        {/* Start Trip Button */}
-        {!currentTrip && busInfo?.assignedRoute && (
-          <Button
-            mode="contained"
-            onPress={handleStartTrip}
-            style={styles.startTripButton}
-            icon="play-circle"
-            labelStyle={styles.startTripButtonText}
-          >
-            {t('startTrip')}
-          </Button>
-        )}
-
         {/* Trip Cards */}
         {currentTrip && (
           <Card style={styles.activeTripCard}>
@@ -543,6 +544,32 @@ const DriverHomeScreen = () => {
           <Card style={styles.locationCard}>
             <Card.Content>
               <Text style={styles.locationTitle}>{t('currentLocation')}</Text>
+              <Text style={styles.locationSourceText}>
+                {location.source === 'esp' ? 'Live source: ESP tracker' : 'Live source: Driver device'}
+              </Text>
+
+              <MapView
+                style={styles.liveMap}
+                initialRegion={{
+                  latitude: location.lat,
+                  longitude: location.lng,
+                  latitudeDelta: 0.01,
+                  longitudeDelta: 0.01
+                }}
+                region={{
+                  latitude: location.lat,
+                  longitude: location.lng,
+                  latitudeDelta: 0.01,
+                  longitudeDelta: 0.01
+                }}
+              >
+                <Marker
+                  coordinate={{ latitude: location.lat, longitude: location.lng }}
+                  title={busInfo?.busNumber || 'Bus'}
+                  description={location.source === 'esp' ? 'Location from ESP unit' : 'Location from driver app'}
+                />
+              </MapView>
+
               <View style={styles.locationRow}>
                 <Icon name="speed" size={16} color={COLORS.primary} />
                 <Text style={styles.locationText}>
@@ -552,7 +579,7 @@ const DriverHomeScreen = () => {
               <View style={styles.locationRow}>
                 <Icon name="gps-fixed" size={16} color={COLORS.primary} />
                 <Text style={styles.locationText}>
-                  {t('accuracy')}: ±{Math.round(location.accuracy)}m
+                  {t('accuracy')}: {location.accuracy === null ? '--' : `±${Math.round(location.accuracy)}m`}
                 </Text>
               </View>
               <View style={styles.locationRow}>
@@ -655,15 +682,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 20
   },
-  startTripButton: {
-    marginBottom: 20,
-    backgroundColor: COLORS.success,
-    paddingVertical: 8
-  },
-  startTripButtonText: {
-    fontSize: 16,
-    fontWeight: '600'
-  },
   activeTripCard: {
     marginBottom: 20,
     borderRadius: 12,
@@ -733,6 +751,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.text,
+    marginBottom: 4
+  },
+  locationSourceText: {
+    fontSize: 12,
+    color: COLORS.textLight,
+    marginBottom: 10
+  },
+  liveMap: {
+    width: '100%',
+    height: 190,
+    borderRadius: 10,
     marginBottom: 10
   },
   locationRow: {
