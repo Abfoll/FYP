@@ -222,10 +222,13 @@ exports.createUser = async (req, res, next) => {
     
     const sanitized = sanitizeUser(created);
     console.log('Sanitized user:', JSON.stringify(sanitized, null, 2));
-    
+
+    // Indicate where the user was persisted so the client can react accordingly
+    const savedTo = usedFirestore ? 'firestore' : 'local';
+
     // Send response immediately - don't wait for email queue
-    res.status(201).json({ success: true, user: sanitized });
-    console.log('Response sent successfully');
+    res.status(201).json({ success: true, user: sanitized, savedTo });
+    console.log('Response sent successfully, savedTo:', savedTo);
 
     // Send email in background (don't await)
     setImmediate(() => {
