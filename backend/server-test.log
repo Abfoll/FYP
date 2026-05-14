@@ -1,0 +1,6 @@
+[INFO] Firebase RTDB bus tracker listening on /buses
+(node:50861) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[INFO] Server running in development mode on port 5000
+[INFO] GraphQL endpoint: http://localhost:5000/graphql
+[INFO] Bull Board: http://localhost:5000/admin/queues

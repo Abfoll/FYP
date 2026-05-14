@@ -1,5 +1,6 @@
 const { getBusRoomNames, getPrimaryBusRoom } = require('../utils/busRooms');
-const { getLatestBusLocation } = require('../utils/busLocationCache');
+const { getLatestBusLocation, setLatestBusLocation } = require('../utils/busLocationCache');
+const { collections } = require('../services/firestore');
 const Trip = require('../models/Trip');
 const https = require('https');
 
@@ -49,8 +50,9 @@ function setupSocket(io) {
       rooms.forEach((room) => socket.leave(room));
     });
 
-    socket.on('driver-location-update', (payload = {}) => {
+    socket.on('driver-location-update', async (payload = {}) => {
       const location = payload.location || {};
+      const deviceAddress = payload.deviceAddress || payload.espAddress || null;
       const busLocationPayload = {
         busId: payload.busId || null,
         busNumber: payload.busNumber || null,
@@ -60,8 +62,58 @@ function setupSocket(io) {
         speed: location.speed,
         heading: location.heading,
         accuracy: location.accuracy,
-        timestamp: location.timestamp || new Date().toISOString()
+        timestamp: location.timestamp || new Date().toISOString(),
+        deviceAddress,
+        source: payload.source || null
       };
+
+      // Cache the latest location so newly joined clients receive ESP-originated updates
+      try {
+        setLatestBusLocation(busLocationPayload);
+      } catch (err) {
+        // ignore caching errors to avoid breaking realtime emit
+      }
+
+      // Persist to Firestore so parent/driver endpoints reflect real-time data
+      const busId = payload.busId || payload.busNumber;
+      let busTemperature = payload.temperature || payload.currentTemperature || null;
+      
+      if (busId && typeof location.lat === 'number' && typeof location.lng === 'number') {
+        try {
+          // Fetch current bus document to get temperature if not in payload
+          const busDoc = await collections.buses.doc(String(busId)).get();
+          if (busDoc.exists && !busTemperature) {
+            busTemperature = busDoc.data()?.currentTemperature || null;
+          }
+
+          const updatePayload = {
+            currentLocation: {
+              type: 'Point',
+              coordinates: [location.lng, location.lat],
+              speed: location.speed || 0,
+              heading: location.heading || 0,
+              accuracy: location.accuracy || 5,
+              deviceAddress,
+              updatedAt: new Date().toISOString()
+            },
+            updatedAt: new Date().toISOString()
+          };
+
+          if (busTemperature !== null && busTemperature !== undefined) {
+            updatePayload.currentTemperature = busTemperature;
+          }
+
+          await collections.buses.doc(String(busId)).update(updatePayload);
+        } catch (err) {
+          // ignore firestore errors to avoid breaking realtime emit
+        }
+      }
+
+      // Add temperature to payload if available
+      if (busTemperature) {
+        busLocationPayload.temperature = busTemperature;
+        busLocationPayload.busTemperature = busTemperature;
+      }
 
       const rooms = getBusRoomNames(payload);
       if (rooms.length === 0) {

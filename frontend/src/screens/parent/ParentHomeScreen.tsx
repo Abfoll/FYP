@@ -120,19 +120,7 @@ const ParentHomeScreen = () => {
   const { emit, on, off } = useSocket();
 
   useEffect(() => {
-    if (selectedChild?.busLocation) {
-      updateMapRegion();
-      return;
-    }
-
-    if (latestBusLocation) {
-      setMapRegion({
-        latitude: latestBusLocation.lat,
-        longitude: latestBusLocation.lng,
-        latitudeDelta: 0.01,
-        longitudeDelta: 0.01
-      });
-    }
+    updateMapRegion();
   }, [selectedChild, latestBusLocation]);
 
   useEffect(() => {
@@ -262,7 +250,8 @@ const ParentHomeScreen = () => {
     const nextBusLocation = {
       lat: latitude,
       lng: longitude,
-      speed: data?.speed
+      speed: data?.speed,
+      temperature: data?.temperature ?? data?.busTemperature ?? null
     };
 
     setLatestBusLocation(nextBusLocation);
@@ -286,6 +275,7 @@ const ParentHomeScreen = () => {
         ...nextBusLocation,
         speed: data?.speed ?? selectedChild.busLocation?.speed
       },
+      busTemperature: data?.temperature ?? data?.busTemperature ?? selectedChild.busTemperature,
       eta: data?.eta ?? selectedChild.eta
     };
 

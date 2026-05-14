@@ -20,6 +20,41 @@ const computeEta = (trip) => {
   return Math.max(5, trip.checkpoints.length * 4);
 };
 
+// Normalize Firestore GeoJSON location format to frontend format
+const normalizeBusLocation = (location) => {
+  if (!location) {
+    return null;
+  }
+
+  // Handle GeoJSON Point format (from Firestore): {type: 'Point', coordinates: [lng, lat], ...}
+  if (location.type === 'Point' && Array.isArray(location.coordinates)) {
+    const [lng, lat] = location.coordinates;
+    return {
+      lat: typeof lat === 'number' ? lat : undefined,
+      lng: typeof lng === 'number' ? lng : undefined,
+      speed: location.speed,
+      heading: location.heading,
+      accuracy: location.accuracy,
+      deviceAddress: location.deviceAddress || null,
+      updatedAt: location.updatedAt
+    };
+  }
+
+  // Handle socket format: {lat, lng, ...}
+  if (typeof location.lat === 'number' && typeof location.lng === 'number') {
+    return {
+      lat: location.lat,
+      lng: location.lng,
+      speed: location.speed,
+      heading: location.heading,
+      accuracy: location.accuracy,
+      deviceAddress: location.deviceAddress || null
+    };
+  }
+
+  return null;
+};
+
 exports.getMyChildren = async (req, res, next) => {
   try {
     const userId = req.user?.id;
@@ -53,7 +88,7 @@ exports.getMyChildren = async (req, res, next) => {
         ]);
 
         const resolvedBusDoc =
-          !busDocById.empty && busDocById.exists
+          busDocById.exists
             ? busDocById
             : !busDocByNumber.empty
               ? busDocByNumber.docs[0]
@@ -72,6 +107,14 @@ exports.getMyChildren = async (req, res, next) => {
       const state = resolvedBusKey ? driverStates[resolvedBusKey] || {} : {};
       const activeTrip = state.currentTrip || null;
 
+      const normalizedLocation = normalizeBusLocation(bus?.currentLocation);
+      const busTemperature = Number(bus?.currentTemperature || 25);
+
+      // Add temperature to busLocation if it exists
+      if (normalizedLocation) {
+        normalizedLocation.temperature = busTemperature;
+      }
+
       return {
         id: student.id,
         fullName: student.fullName || student.name || 'Student',
@@ -80,11 +123,11 @@ exports.getMyChildren = async (req, res, next) => {
         photo: student.photo || student.profileImage || null,
         status: computeStatus(student, activeTrip),
         eta: computeEta(activeTrip),
-        busTemperature: Number(bus?.currentTemperature || 25),
+        busTemperature,
         busId: resolvedBusKey,
         busNumber: bus?.busNumber || null,
         activeTrip: activeTrip?.id || null,
-        busLocation: bus?.currentLocation || null,
+        busLocation: normalizedLocation,
         pickupStop: student.pickupStop || null,
         dropoffStop: student.dropoffStop || null
       };

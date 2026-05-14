@@ -131,6 +131,151 @@ async function upsertFirestoreUser({ uid, email, role, fullName }) {
   return { created: false };
 }
 
+async function seedDemoData() {
+  console.log('Seeding demo routes, stops, buses, and students...');
+
+  // Create demo route with stops
+  const demoRoute = {
+    name: 'Demo Route A',
+    status: 'active',
+    stops: [
+      {
+        id: 'stop-001',
+        name: 'Main Pickup Point',
+        location: {
+          type: 'Point',
+          coordinates: [38.7469, 9.0320] // Addis Ababa
+        }
+      },
+      {
+        id: 'stop-002',
+        name: 'School Gate',
+        location: {
+          type: 'Point',
+          coordinates: [38.7520, 9.0280] // Near school
+        }
+      }
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+
+  await collections.routes.doc('route-001').set(demoRoute, { merge: true });
+  console.log('✓ Created demo route with stops');
+
+  // Create demo bus with currentLocation
+  const demoBus = {
+    busNumber: 'BUS-001',
+    externalBusId: 'bus01',
+    status: 'active',
+    currentLocation: {
+      type: 'Point',
+      coordinates: [38.7480, 9.0310],
+      speed: 0,
+      heading: 0,
+      accuracy: 5,
+      updatedAt: new Date().toISOString()
+    },
+    currentTemperature: 24,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+
+  await collections.buses.doc('bus-001').set(demoBus, { merge: true });
+  console.log('✓ Created demo bus with currentLocation');
+
+  // Create demo driver state for the bus
+  const demoDriverState = {
+    busId: 'bus-001',
+    busNumber: 'BUS-001',
+    driverId: 'driver-demo-id',
+    driverName: 'Driver Demo',
+    status: 'idle',
+    currentTrip: null,
+    stats: {
+      studentsBoarded: 0,
+      studentsDropped: 0
+    },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+
+  await collections.driverStates.doc('bus-001').set(demoDriverState, { merge: true });
+  console.log('✓ Created demo driver state');
+
+  // Create demo students linked to parent@gmail.com and bus
+  const parentSnapshot = await collections.users.where('email', '==', 'parent@gmail.com').limit(1).get();
+  const parentId = parentSnapshot.empty ? 'parent-demo-id' : parentSnapshot.docs[0].id;
+
+  const demoStudents = [
+    {
+      fullName: 'Demo Student 1',
+      grade: 'Grade 4',
+      class: 'Blue',
+      status: 'on_bus',
+      photo: null,
+      parentId,
+      parentEmail: 'parent@gmail.com',
+      busId: 'bus-001',
+      busNumber: 'BUS-001',
+      externalBusId: 'bus01',
+      pickupStop: {
+        id: 'stop-001',
+        name: 'Main Pickup Point',
+        location: {
+          type: 'Point',
+          coordinates: [38.7469, 9.0320]
+        }
+      },
+      dropoffStop: {
+        id: 'stop-002',
+        name: 'School Gate',
+        location: {
+          type: 'Point',
+          coordinates: [38.7520, 9.0280]
+        }
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    },
+    {
+      fullName: 'Demo Student 2',
+      grade: 'Grade 5',
+      class: 'Green',
+      status: 'at_home',
+      photo: null,
+      parentId,
+      parentEmail: 'parent@gmail.com',
+      busId: 'bus-001',
+      busNumber: 'BUS-001',
+      externalBusId: 'bus01',
+      pickupStop: {
+        id: 'stop-001',
+        name: 'Main Pickup Point',
+        location: {
+          type: 'Point',
+          coordinates: [38.7469, 9.0320]
+        }
+      },
+      dropoffStop: {
+        id: 'stop-002',
+        name: 'School Gate',
+        location: {
+          type: 'Point',
+          coordinates: [38.7520, 9.0280]
+        }
+      },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+  ];
+
+  for (const student of demoStudents) {
+    await collections.students.add(student);
+  }
+  console.log('✓ Created 2 demo students with pickup/dropoff stops');
+}
+
 async function seedUsers() {
   validateFirebaseCredentials();
   console.log('Seeding Firebase Auth + Firestore test users...');
@@ -149,6 +294,7 @@ async function seedUsers() {
     );
   }
 
+  await seedDemoData();
   console.log('Done. Test login users are ready.');
 }
 

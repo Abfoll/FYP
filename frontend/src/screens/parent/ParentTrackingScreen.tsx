@@ -120,7 +120,8 @@ const ParentTrackingScreen = ({ navigation, route }) => {
         lat: latitude,
         lng: longitude,
         speed: data?.speed ?? prev?.busLocation?.speed
-      }
+      },
+      busTemperature: data?.temperature ?? data?.busTemperature ?? prev?.busTemperature
     }));
 
     const incomingBusKeys = [normalizeBusKey(data?.busId), normalizeBusKey(data?.busNumber)].filter(Boolean);
@@ -137,6 +138,7 @@ const ParentTrackingScreen = ({ navigation, route }) => {
             lng: longitude,
             speed: data?.speed ?? selectedChild.busLocation?.speed
           },
+          busTemperature: data?.temperature ?? data?.busTemperature ?? selectedChild.busTemperature,
           eta: data?.eta ?? selectedChild.eta
         })
       );
@@ -368,7 +370,7 @@ const ParentTrackingScreen = ({ navigation, route }) => {
             <View style={styles.busInfoItem}>
               <Icon name="thermostat" size={20} color={COLORS.primary} />
               <Text style={styles.busInfoText}>
-                {selectedChild?.busTemperature || 25}°C
+                {trackingData?.busTemperature || selectedChild?.busTemperature || 25}°C
               </Text>
             </View>
             <View style={styles.busInfoItem}>
