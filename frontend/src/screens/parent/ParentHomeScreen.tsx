@@ -240,6 +240,7 @@ const ParentHomeScreen = () => {
   };
 
   const handleBusLocationUpdate = (data: any) => {
+    console.debug('[ParentHome] bus-location', data);
     const latitude = data?.lat ?? data?.latitude;
     const longitude = data?.lng ?? data?.lon ?? data?.longitude;
 

@@ -3,6 +3,7 @@ const { getLatestBusLocation, setLatestBusLocation } = require('../utils/busLoca
 const { collections } = require('../services/firestore');
 const Trip = require('../models/Trip');
 const https = require('https');
+const logger = require('../utils/logger');
 
 let _io = null;
 
@@ -71,6 +72,7 @@ function setupSocket(io) {
       const deviceAddress = payload.deviceAddress || payload.espAddress || null;
       const lat = pickCoordinate(location, ['lat', 'latitude']);
       const lng = pickCoordinate(location, ['lng', 'lon', 'longitude']);
+      logger.info(`driver-location-update received bus=${payload.busId||payload.busNumber} lat=${lat} lng=${lng} source=${payload.source||location.source||'unknown'}`);
       const busLocationPayload = {
         busId: payload.busId || null,
         busNumber: payload.busNumber || null,

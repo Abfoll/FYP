@@ -105,6 +105,7 @@ const ParentTrackingScreen = ({ navigation, route }) => {
   };
 
   const handleBusLocationUpdate = (data) => {
+    console.debug('[ParentTracking] bus-location', data);
     const latitude = data?.lat ?? data?.latitude;
     const longitude = data?.lng ?? data?.lon ?? data?.longitude;
 

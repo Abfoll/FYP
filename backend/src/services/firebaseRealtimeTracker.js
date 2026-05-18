@@ -198,6 +198,7 @@ const emitBusLocation = (io, payload, busIdentity = {}) => {
   };
 
   const rooms = getBusRoomNames({ busId: canonicalPayload.busId, busNumber: canonicalPayload.busNumber });
+  logger.info(`Emitting bus-location for busId=${canonicalPayload.busId} busNumber=${canonicalPayload.busNumber} to rooms=${rooms.join(',')}`);
   if (rooms.length === 0) {
     io.emit('bus-location', roomPayload);
     return;
@@ -209,6 +210,14 @@ const emitBusLocation = (io, payload, busIdentity = {}) => {
 };
 
 const handleSnapshot = async (io, snapshot) => {
+  logger.info(`RTDB snapshot received for key=${snapshot.key}`);
+  const rawVal = snapshot.val && typeof snapshot.val === 'function' ? snapshot.val() : snapshot.val;
+  try {
+    logger.debug && logger.debug(`RTDB snapshot value: ${JSON.stringify(rawVal).slice(0,1000)}`);
+  } catch (err) {
+    // ignore serialization errors
+  }
+
   const payload = normalizeBusPayload(snapshot.key, snapshot.val());
 
   if (payload.lat === null || payload.lng === null) {

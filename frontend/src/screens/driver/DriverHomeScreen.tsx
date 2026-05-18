@@ -149,6 +149,7 @@ const DriverHomeScreen = () => {
   };
 
   const handleBusLocationUpdate = (data) => {
+    console.debug('[Driver] bus-location', data);
     const latitude = data?.lat;
     const longitude = data?.lng ?? data?.lon;
 
