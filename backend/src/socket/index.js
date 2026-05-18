@@ -18,6 +18,22 @@ const emitToBusRooms = (io, payload, eventName, fallbackEventName) => {
   });
 };
 
+const pickCoordinate = (payload, keys) => {
+  for (const key of keys) {
+    const value = payload?.[key];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+
+  return null;
+};
+
 function setupSocket(io) {
   _io = io;
   io.on('connection', (socket) => {
@@ -51,14 +67,16 @@ function setupSocket(io) {
     });
 
     socket.on('driver-location-update', async (payload = {}) => {
-      const location = payload.location || {};
+      const location = payload.location || payload || {};
       const deviceAddress = payload.deviceAddress || payload.espAddress || null;
+      const lat = pickCoordinate(location, ['lat', 'latitude']);
+      const lng = pickCoordinate(location, ['lng', 'lon', 'longitude']);
       const busLocationPayload = {
         busId: payload.busId || null,
         busNumber: payload.busNumber || null,
         driverId: payload.driverId || null,
-        lat: location.lat,
-        lng: location.lng,
+        lat,
+        lng,
         speed: location.speed,
         heading: location.heading,
         accuracy: location.accuracy,
@@ -78,7 +96,7 @@ function setupSocket(io) {
       const busId = payload.busId || payload.busNumber;
       let busTemperature = payload.temperature || payload.currentTemperature || null;
       
-      if (busId && typeof location.lat === 'number' && typeof location.lng === 'number') {
+      if (busId && typeof lat === 'number' && typeof lng === 'number') {
         try {
           // Fetch current bus document to get temperature if not in payload
           const busDoc = await collections.buses.doc(String(busId)).get();
@@ -89,7 +107,7 @@ function setupSocket(io) {
           const updatePayload = {
             currentLocation: {
               type: 'Point',
-              coordinates: [location.lng, location.lat],
+              coordinates: [lng, lat],
               speed: location.speed || 0,
               heading: location.heading || 0,
               accuracy: location.accuracy || 5,

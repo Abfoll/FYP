@@ -125,7 +125,7 @@ exports.getMyChildren = async (req, res, next) => {
         eta: computeEta(activeTrip),
         busTemperature,
         busId: resolvedBusKey,
-        busNumber: bus?.busNumber || null,
+        busNumber: bus?.externalBusId || bus?.busNumber || null,
         activeTrip: activeTrip?.id || null,
         busLocation: normalizedLocation,
         pickupStop: student.pickupStop || null,

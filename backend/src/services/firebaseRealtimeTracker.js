@@ -57,9 +57,20 @@ const normalizeNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+const pickCoordinate = (value, keys) => {
+  for (const key of keys) {
+    const normalized = normalizeNumber(value?.[key]);
+    if (normalized !== null) {
+      return normalized;
+    }
+  }
+
+  return null;
+};
+
 const normalizeBusPayload = (busKey, value = {}) => {
-  const lat = normalizeNumber(value.lat);
-  const lng = normalizeNumber(value.lon ?? value.lng);
+  const lat = pickCoordinate(value, ['lat', 'latitude']);
+  const lng = pickCoordinate(value, ['lng', 'lon', 'longitude']);
   const timestamp = value.timestamp || value.updatedAt || new Date().toISOString();
 
   return {
@@ -99,16 +110,34 @@ const findBusDoc = async (busKey) => {
   return null;
 };
 
+const resolveBusIdentity = (busDoc, payload) => {
+  if (busDoc) {
+    const busData = typeof busDoc.data === 'function' ? busDoc.data() || {} : {};
+    return {
+      busId: busDoc.id,
+      busNumber: busData.externalBusId || payload.busNumber || busData.busNumber || busDoc.id,
+      externalBusId: busData.externalBusId || payload.busId || payload.busNumber || null
+    };
+  }
+
+  return {
+    busId: payload.busId || payload.busNumber,
+    busNumber: payload.busNumber || payload.busId,
+    externalBusId: payload.busId || null
+  };
+};
+
 const upsertBusRecord = async (payload) => {
   const currentLocation = buildCurrentLocation(payload);
   const busDoc = await findBusDoc(payload.busNumber);
   const stableBusDocId = String(payload.busId || payload.busNumber).trim();
+  const busIdentity = resolveBusIdentity(busDoc, payload);
 
   if (busDoc) {
     await busDoc.ref.set(
       {
-        busNumber: payload.busNumber,
-        externalBusId: payload.busId,
+        busNumber: busIdentity.busNumber,
+        externalBusId: busIdentity.externalBusId,
         driverName: payload.driver,
         currentLocation,
         status: 'active',
@@ -117,19 +146,19 @@ const upsertBusRecord = async (payload) => {
       { merge: true }
     );
 
-    return;
+    return busIdentity;
   }
 
   const docRef = collections.buses.doc(stableBusDocId);
   await docRef.set({
-    busNumber: payload.busNumber,
+    busNumber: busIdentity.busNumber,
     plateNumber: null,
     capacity: 0,
     model: '',
     year: new Date().getFullYear(),
     status: 'active',
     driverName: payload.driver,
-    externalBusId: payload.busId,
+    externalBusId: busIdentity.externalBusId,
     currentLocation,
     features: {
       hasAC: false,
@@ -140,27 +169,35 @@ const upsertBusRecord = async (payload) => {
     createdAt: payload.timestamp,
     updatedAt: payload.timestamp
   });
+
+  return busIdentity;
 };
 
-const emitBusLocation = (io, payload) => {
-  setLatestBusLocation(payload);
-
-  const roomPayload = {
-    busId: payload.busId,
-    busNumber: payload.busNumber,
-    driverId: null,
-    driver: payload.driver,
-    lat: payload.lat,
-    lng: payload.lng,
-    lon: payload.lng,
-    speed: payload.speed ?? null,
-    heading: payload.heading ?? null,
-    accuracy: payload.accuracy ?? null,
-    timestamp: payload.timestamp,
-    source: payload.source
+const emitBusLocation = (io, payload, busIdentity = {}) => {
+  const canonicalPayload = {
+    ...payload,
+    busId: busIdentity.busId || payload.busId,
+    busNumber: busIdentity.busNumber || payload.busNumber
   };
 
-  const rooms = getBusRoomNames({ busId: payload.busId, busNumber: payload.busNumber });
+  setLatestBusLocation(canonicalPayload);
+
+  const roomPayload = {
+    busId: canonicalPayload.busId,
+    busNumber: canonicalPayload.busNumber,
+    driverId: null,
+    driver: canonicalPayload.driver,
+    lat: canonicalPayload.lat,
+    lng: canonicalPayload.lng,
+    lon: canonicalPayload.lng,
+    speed: canonicalPayload.speed ?? null,
+    heading: canonicalPayload.heading ?? null,
+    accuracy: canonicalPayload.accuracy ?? null,
+    timestamp: canonicalPayload.timestamp,
+    source: canonicalPayload.source
+  };
+
+  const rooms = getBusRoomNames({ busId: canonicalPayload.busId, busNumber: canonicalPayload.busNumber });
   if (rooms.length === 0) {
     io.emit('bus-location', roomPayload);
     return;
@@ -178,8 +215,8 @@ const handleSnapshot = async (io, snapshot) => {
     return;
   }
 
-  await upsertBusRecord(payload);
-  emitBusLocation(io, payload);
+  const busIdentity = await upsertBusRecord(payload);
+  emitBusLocation(io, payload, busIdentity);
 };
 
 const emitPolledBus = async (io, busKey, value, { syncFirestore } = { syncFirestore: false }) => {
@@ -196,9 +233,11 @@ const emitPolledBus = async (io, busKey, value, { syncFirestore } = { syncFirest
 
   lastEmittedSnapshots.set(payload.busId, snapshotKey);
 
+  let busIdentity = null;
+
   if (syncFirestore) {
     try {
-      await upsertBusRecord(payload);
+      busIdentity = await upsertBusRecord(payload);
     } catch (error) {
       logger.warn(
         'Firebase RTDB polling could not sync Firestore bus record, continuing with socket emit:',
@@ -207,7 +246,12 @@ const emitPolledBus = async (io, busKey, value, { syncFirestore } = { syncFirest
     }
   }
 
-  emitBusLocation(io, payload);
+  if (!busIdentity) {
+    const busDoc = await findBusDoc(payload.busNumber);
+    busIdentity = resolveBusIdentity(busDoc, payload);
+  }
+
+  emitBusLocation(io, payload, busIdentity);
 };
 
 const pollFirebaseBusData = async (io) => {

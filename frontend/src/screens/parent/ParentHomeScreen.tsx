@@ -240,8 +240,8 @@ const ParentHomeScreen = () => {
   };
 
   const handleBusLocationUpdate = (data: any) => {
-    const latitude = data?.lat;
-    const longitude = data?.lng ?? data?.lon;
+    const latitude = data?.lat ?? data?.latitude;
+    const longitude = data?.lng ?? data?.lon ?? data?.longitude;
 
     if (typeof latitude !== 'number' || typeof longitude !== 'number') {
       return;
@@ -306,20 +306,20 @@ const ParentHomeScreen = () => {
   };
 
   const updateMapRegion = () => {
-    if (selectedChild?.busLocation) {
+    if (latestBusLocation) {
       setMapRegion({
-        latitude: selectedChild.busLocation.lat,
-        longitude: selectedChild.busLocation.lng,
+        latitude: latestBusLocation.lat,
+        longitude: latestBusLocation.lng,
         latitudeDelta: 0.01,
         longitudeDelta: 0.01
       });
       return;
     }
 
-    if (latestBusLocation) {
+    if (selectedChild?.busLocation) {
       setMapRegion({
-        latitude: latestBusLocation.lat,
-        longitude: latestBusLocation.lng,
+        latitude: selectedChild.busLocation.lat,
+        longitude: selectedChild.busLocation.lng,
         latitudeDelta: 0.01,
         longitudeDelta: 0.01
       });
@@ -366,8 +366,8 @@ const ParentHomeScreen = () => {
     }
   };
 
-  const busSpeed = Math.round(selectedChild?.busLocation?.speed ?? 0);
-  const busTemperature = selectedChild?.busTemperature ?? 25;
+  const busSpeed = Math.round(latestBusLocation?.speed ?? selectedChild?.busLocation?.speed ?? 0);
+  const busTemperature = latestBusLocation?.temperature ?? selectedChild?.busTemperature ?? 25;
   const eta = selectedChild?.eta ?? 0;
   const firstName = user?.fullName?.split(' ')[0] ?? 'Parent';
   const dateText = now.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
@@ -534,8 +534,8 @@ const ParentHomeScreen = () => {
                   {(selectedChild?.busLocation || latestBusLocation) && (
                     <Marker
                       coordinate={{
-                        latitude: selectedChild?.busLocation?.lat ?? latestBusLocation.lat,
-                        longitude: selectedChild?.busLocation?.lng ?? latestBusLocation.lng
+                        latitude: latestBusLocation?.lat ?? selectedChild?.busLocation?.lat,
+                        longitude: latestBusLocation?.lng ?? selectedChild?.busLocation?.lng
                       }}
                       title={`Bus ${selectedChild?.busNumber ?? 'Live Bus'}`}
                     >
@@ -558,8 +558,8 @@ const ParentHomeScreen = () => {
                     <Polyline
                       coordinates={[
                         {
-                          latitude: selectedChild?.busLocation?.lat ?? latestBusLocation.lat,
-                          longitude: selectedChild?.busLocation?.lng ?? latestBusLocation.lng
+                          latitude: latestBusLocation?.lat ?? selectedChild?.busLocation?.lat,
+                          longitude: latestBusLocation?.lng ?? selectedChild?.busLocation?.lng
                         },
                         {
                           latitude: selectedChild.pickupStop.location.coordinates[1],

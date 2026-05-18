@@ -105,8 +105,8 @@ const ParentTrackingScreen = ({ navigation, route }) => {
   };
 
   const handleBusLocationUpdate = (data) => {
-    const latitude = data?.lat;
-    const longitude = data?.lng ?? data?.lon;
+    const latitude = data?.lat ?? data?.latitude;
+    const longitude = data?.lng ?? data?.lon ?? data?.longitude;
 
     if (typeof latitude !== 'number' || typeof longitude !== 'number') {
       return;
